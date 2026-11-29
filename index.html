@@ -191,7 +191,7 @@ function refreshSeries(){
 const codesOf=k=>{const dd=docsFor(k).find(x=>x.code);return dd?String(dd.code).split(/[\s,;]+/).filter(Boolean):[]};
 const SER_BASE={NCS:"cup",NBS:"busch",NXS:"busch",NNS:"busch",NTS:"truck",NCTS:"truck",CTS:"truck"};
 function codeMap(){const m=Object.assign({},SER_BASE);SERIES.forEach(([k])=>codesOf(k).forEach(c=>{m[c.toUpperCase()]=k}));return m}
-const VIEWS=[["overview","Overview"],["schedule","Schedule"],["exhib","Exhibitions"],["standings","Standings"],["stats","Stats"],["teams","Teams"],["countries","Nationalities"],["tracks","Tracks"],["history","History"],["drivers","Drivers"],["roster","Roster"],["ratings","Ratings"],["setup","Setup"]];
+const VIEWS=[["overview","Overview"],["schedule","Schedule"],["exhib","Exhibitions"],["standings","Standings"],["stats","Stats"],["teams","Teams"],["payroll","Contracts"],["countries","Nationalities"],["tracks","Tracks"],["history","History"],["drivers","Drivers"],["roster","Roster"],["ratings","Ratings"],["setup","Setup"]];
 const RATE=[["agg","Aggression","d"],["con","Consistency","d"],["fin","Finishing","d"],["qua","Qualifying","d"],["st","Short track","d"],["spd","Speedway","d"],["ss","Superspeedway","d"],["rd","Road course","d"],["pcc","Pit consistency","p"],["pcs","Pit speed","p"],["pcg","Pit strategy","p"],["vae","Aero","v"],["vch","Chassis","v"],["ven","Engine","v"],["vre","Reliability","v"]];
 const AIMAP={aiParamDriverAggression:"agg",aiParamDriverConsistency:"con",aiParamDriverFinishing:"fin",aiParamDriverQualifying:"qua",aiParamDriverShortTrack:"st",aiParamDriverSpeedway:"spd",aiParamDriverSuperspeedway:"ss",aiParamDriverRoadCourse:"rd",aiParamPitcrewConsistency:"pcc",aiParamPitcrewSpeed:"pcs",aiParamPitcrewStrategy:"pcg",aiParamVehicleAero:"vae",aiParamVehicleChassis:"vch",aiParamVehicleEngine:"ven",aiParamVehicleReliability:"vre"};
 function rg(x,k){const v=x.r&&x.r[k];if(v==null)return null;return typeof v==="number"?{a:Math.round(v),b:Math.round(v)}:{a:Math.round(v.a),b:Math.round(v.b)}}
@@ -698,7 +698,7 @@ function render0(){
   if(!ready&&!Object.keys(docs).length){app.innerHTML=head()+'<div class="wrap"><main><div class="empty">Loading your league…</div></main></div>';return}
   const d=cur();let body="";
   if(!d)body='<div class="empty">No data for this season.</div>';
-  else body={overview:vOverview,schedule:vSchedule,standings:vStandings,stats:vStats,teams:vTeams,countries:vCountries,exhib:vExhib,tracks:vTracks,history:vHistory,drivers:vDrivers,roster:vRoster,ratings:vRatings,setup:vSetup}[ui.view](d);
+  else body={overview:vOverview,schedule:vSchedule,standings:vStandings,stats:vStats,teams:vTeams,payroll:vPayroll,countries:vCountries,exhib:vExhib,tracks:vTracks,history:vHistory,drivers:vDrivers,roster:vRoster,ratings:vRatings,setup:vSetup}[ui.view](d);
   app.setAttribute("data-s",ui.series);
   app.innerHTML=head()+`<div class="wrap"><main>${body}</main></div><div class="small muted" style="text-align:center;padding:6px 16px 26px">© 2026 NR2003 Tracker. All rights reserved. Copying or redistributing this site without permission is not allowed.</div>`;
   if(fid!=null){const f=$("#filter");if(f){f.focus();f.setSelectionRange(fid,fid)}}
@@ -1755,6 +1755,98 @@ async function ageRun(m){
   m.rows.sort((a,b)=>a.name.localeCompare(b.name));
   m.status=fail&&!m.rows.length?"error":"done";renderModal();
 }
+/* ===== Driver manager: edit and randomize names, ages, nationalities and hometowns ===== */
+let DRVL=[];
+const mgPick=a=>a[Math.floor(Math.random()*a.length)];
+const MG_N={
+ en:{f:"James,John,Robert,Michael,William,David,Richard,Joseph,Thomas,Charles,Chris,Daniel,Matt,Mark,Steve,Kevin,Brian,Jeff,Scott,Tim,Ryan,Kyle,Brad,Dale,Bobby,Clint,Ricky,Travis,Austin,Tyler,Cole,Chase,Ty,Carson,Hunter,Landon,Logan,Dustin,Casey,Josh,Greg,Ken,Rusty,Terry,Jason,Eric,Justin,Aaron,Jared,Wade,Trent,Cody,Garrett,Mitch,Shane,Derek,Brett,Jeremy,Sam,Ben,Luke,Nate,Zach,Colby,Reid,Grant".split(","),
+  l:"Smith,Johnson,Williams,Brown,Jones,Miller,Davis,Wilson,Anderson,Taylor,Thomas,Moore,Martin,Jackson,Thompson,White,Harris,Clark,Lewis,Robinson,Walker,Young,Allen,King,Wright,Scott,Hill,Green,Adams,Baker,Nelson,Carter,Mitchell,Roberts,Turner,Phillips,Campbell,Parker,Evans,Edwards,Collins,Stewart,Morris,Rogers,Reed,Cook,Morgan,Bell,Murphy,Bailey,Cooper,Richardson,Cox,Howard,Ward,Peterson,Gray,Watson,Brooks,Kelly,Sanders,Price,Bennett,Wood,Barnes,Ross,Henderson,Coleman,Jenkins,Perry,Powell,Long,Patterson,Hughes,Butler,Simmons,Foster,Bryant,Griffin,Hayes,Russell,Ford,Hamilton,Graham,Sullivan,Wallace,Woods,Cole,West,Jordan,Owens,Reynolds,Fisher,Ellis,Harrison,Gibson,McDonald".split(",")},
+ de:{f:"Hans,Lukas,Felix,Jonas,Maximilian,Stefan,Markus,Andreas,Thomas,Jürgen,Klaus,Tobias,Sebastian,Florian,Matthias".split(","),l:"Müller,Schmidt,Schneider,Fischer,Weber,Meyer,Wagner,Becker,Hoffmann,Schulz,Koch,Richter,Klein,Wolf,Neumann,Schwarz,Zimmermann,Braun,Krüger,Hartmann".split(",")},
+ fr:{f:"Jean,Pierre,Louis,Antoine,Julien,Nicolas,Thierry,Olivier,Mathieu,Hugo,Romain,Alain,Yannick,Sébastien".split(","),l:"Martin,Bernard,Dubois,Thomas,Robert,Richard,Petit,Durand,Leroy,Moreau,Simon,Laurent,Lefebvre,Michel,Garcia,Roux,Fournier,Girard,Lambert,Bonnet".split(",")},
+ it:{f:"Marco,Luca,Giovanni,Matteo,Alessandro,Andrea,Davide,Stefano,Paolo,Fabio,Riccardo,Enzo,Gianni,Lorenzo".split(","),l:"Rossi,Russo,Ferrari,Esposito,Bianchi,Romano,Colombo,Ricci,Marino,Greco,Bruno,Gallo,Conti,De Luca,Costa,Giordano,Mancini,Rizzo,Lombardi,Moretti".split(",")},
+ es:{f:"Juan,Carlos,José,Luis,Miguel,Javier,Diego,Pablo,Sergio,Alejandro,Fernando,Ricardo,Rodrigo,Mateo,Andrés".split(","),l:"García,Rodríguez,Martínez,López,González,Hernández,Pérez,Sánchez,Ramírez,Torres,Flores,Rivera,Gómez,Díaz,Reyes,Morales,Cruz,Ortiz,Vargas,Castillo".split(",")},
+ pt:{f:"João,Pedro,Lucas,Rafael,Gabriel,Bruno,Thiago,Felipe,Rubens,Ayrton,Carlos,Marcelo,Rodrigo,Gustavo".split(","),l:"Silva,Santos,Oliveira,Souza,Rodrigues,Ferreira,Alves,Pereira,Lima,Gomes,Costa,Ribeiro,Martins,Carvalho,Almeida,Barbosa,Rocha,Dias,Nunes,Moreira".split(",")},
+ ja:{f:"Takuma,Kazuki,Hiroshi,Kenji,Satoshi,Yuki,Daisuke,Takashi,Naoki,Ryo,Shinji,Taku".split(","),l:"Sato,Suzuki,Takahashi,Tanaka,Watanabe,Ito,Yamamoto,Nakamura,Kobayashi,Kato,Yoshida,Yamada,Sasaki,Matsumoto,Inoue".split(",")},
+ nl:{f:"Jan,Pieter,Daan,Sander,Bram,Joost,Maarten,Ruud,Tom,Niels,Wouter".split(","),l:"de Jong,Jansen,de Vries,van den Berg,van Dijk,Bakker,Visser,Smit,Meijer,de Boer,Mulder,Bos,Vos,Peters,Hendriks".split(",")},
+ no:{f:"Lars,Erik,Magnus,Anders,Henrik,Mikael,Olav,Jonas,Emil,Kimi,Mika,Jari,Nils,Sven".split(","),l:"Johansson,Andersson,Lindberg,Nilsson,Hansen,Larsen,Olsen,Eriksson,Karlsson,Virtanen,Korhonen,Mäkinen,Nielsen,Jensen,Berg".split(",")}};
+const MG_NP={"Germany":"de","Switzerland":"de","France":"fr","Italy":"it","Spain":"es","Mexico":"es","Argentina":"es","Colombia":"es","Chile":"es","Venezuela":"es","Brazil":"pt","Japan":"ja","Netherlands":"nl","Sweden":"no","Norway":"no","Denmark":"no","Finland":"no"};
+const MG_H={
+"United States":"Concord, NC|Mooresville, NC|Huntersville, NC|Kannapolis, NC|Charlotte, NC|Statesville, NC|Wilkesboro, NC|Level Cross, NC|Daytona Beach, FL|Ormond Beach, FL|Ocala, FL|Tampa, FL|Hickory, NC|Spartanburg, SC|Darlington, SC|Greenville, SC|Atlanta, GA|Dawsonville, GA|Rome, GA|Martinsville, VA|Richmond, VA|Roanoke, VA|Bristol, TN|Nashville, TN|Knoxville, TN|Louisville, KY|Cincinnati, OH|Columbus, OH|Indianapolis, IN|Chicago, IL|Milwaukee, WI|Madison, WI|Minneapolis, MN|Des Moines, IA|Kansas City, MO|Tulsa, OK|Dallas, TX|Fort Worth, TX|Houston, TX|Austin, TX|Phoenix, AZ|Las Vegas, NV|Bakersfield, CA|Sacramento, CA|San Diego, CA|Portland, OR|Tacoma, WA|Boise, ID|Denver, CO|Salt Lake City, UT|Billings, MT|Omaha, NE|Detroit, MI|Grand Rapids, MI|Pittsburgh, PA|Allentown, PA|Dover, DE|Baltimore, MD|Newark, NJ|Syracuse, NY|Albany, NY|Hartford, CT|Manchester, NH|Portland, ME|Birmingham, AL|Talladega, AL|Jackson, MS|Baton Rouge, LA|Little Rock, AR|Charleston, WV".split("|"),
+"Canada":"Toronto, Ontario|Ottawa, Ontario|Hamilton, Ontario|Barrie, Ontario|Montreal, Quebec|Quebec City, Quebec|Calgary, Alberta|Edmonton, Alberta|Vancouver, British Columbia|Winnipeg, Manitoba|Halifax, Nova Scotia|Regina, Saskatchewan".split("|"),
+"Mexico":"Mexico City, Mexico|Guadalajara, Mexico|Monterrey, Mexico|Puebla, Mexico|Querétaro, Mexico|Tijuana, Mexico|León, Mexico|Mérida, Mexico".split("|"),
+"Brazil":"São Paulo, Brazil|Rio de Janeiro, Brazil|Curitiba, Brazil|Belo Horizonte, Brazil|Porto Alegre, Brazil|Brasília, Brazil|Salvador, Brazil".split("|"),
+"Australia":"Sydney, Australia|Melbourne, Australia|Brisbane, Australia|Perth, Australia|Adelaide, Australia|Newcastle, Australia|Gold Coast, Australia|Wollongong, Australia".split("|"),
+"United Kingdom":"London, England|Manchester, England|Birmingham, England|Leeds, England|Sheffield, England|Bristol, England|Glasgow, Scotland|Edinburgh, Scotland|Cardiff, Wales|Belfast, Northern Ireland|Norwich, England|Silverstone, England".split("|"),
+"Germany":"Berlin, Germany|Munich, Germany|Hamburg, Germany|Cologne, Germany|Stuttgart, Germany|Frankfurt, Germany|Düsseldorf, Germany|Hockenheim, Germany".split("|"),
+"France":"Paris, France|Lyon, France|Marseille, France|Toulouse, France|Bordeaux, France|Le Mans, France|Nantes, France".split("|"),
+"Italy":"Rome, Italy|Milan, Italy|Turin, Italy|Bologna, Italy|Modena, Italy|Naples, Italy|Monza, Italy".split("|"),
+"Spain":"Madrid, Spain|Barcelona, Spain|Valencia, Spain|Seville, Spain|Bilbao, Spain|Málaga, Spain".split("|"),
+"Japan":"Tokyo, Japan|Osaka, Japan|Nagoya, Japan|Yokohama, Japan|Suzuka, Japan|Sapporo, Japan|Fukuoka, Japan".split("|"),
+"Netherlands":"Amsterdam, Netherlands|Rotterdam, Netherlands|Utrecht, Netherlands|Eindhoven, Netherlands|Zandvoort, Netherlands".split("|"),
+"Sweden":"Stockholm, Sweden|Gothenburg, Sweden|Malmö, Sweden|Uppsala, Sweden".split("|"),
+"Finland":"Helsinki, Finland|Tampere, Finland|Turku, Finland|Jyväskylä, Finland".split("|"),
+"Norway":"Oslo, Norway|Bergen, Norway|Trondheim, Norway|Stavanger, Norway".split("|"),
+"Denmark":"Copenhagen, Denmark|Aarhus, Denmark|Odense, Denmark".split("|"),
+"Switzerland":"Zürich, Switzerland|Geneva, Switzerland|Basel, Switzerland|Bern, Switzerland".split("|"),
+"Ireland":"Dublin, Ireland|Cork, Ireland|Galway, Ireland|Limerick, Ireland".split("|"),
+"New Zealand":"Auckland, New Zealand|Wellington, New Zealand|Christchurch, New Zealand|Hamilton, New Zealand".split("|"),
+"South Africa":"Johannesburg, South Africa|Cape Town, South Africa|Durban, South Africa|Pretoria, South Africa".split("|"),
+"Argentina":"Buenos Aires, Argentina|Córdoba, Argentina|Rosario, Argentina|Mendoza, Argentina".split("|"),
+"Colombia":"Bogotá, Colombia|Medellín, Colombia|Cali, Colombia|Barranquilla, Colombia".split("|"),
+"Chile":"Santiago, Chile|Valparaíso, Chile|Concepción, Chile".split("|"),
+"Venezuela":"Caracas, Venezuela|Maracaibo, Venezuela|Valencia, Venezuela".split("|")};
+const MG_NW=[["United States",70],["Canada",5],["Mexico",3],["Brazil",3],["Australia",3],["United Kingdom",2],["Germany",2],["France",1],["Italy",1],["Spain",1],["Japan",1],["Netherlands",1],["Sweden",1],["Finland",1],["Argentina",1],["Colombia",1],["Chile",1],["Ireland",1],["New Zealand",1],["Switzerland",1],["Denmark",1],["Norway",1],["South Africa",1],["Venezuela",1]];
+function mgNat(){let t=MG_NW.reduce((a,z)=>a+z[1],0),r=Math.random()*t;for(const [n,w] of MG_NW){if((r-=w)<0)return n}return "United States"}
+function mgHome(nat){const p=MG_H[nat||"United States"];return p?mgPick(p):""}
+function mgAge(retired){const g=()=>{let u=0,v=0;while(!u)u=Math.random();v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+  if(retired)return Math.max(42,Math.min(70,Math.round(54+g()*6)));return Math.max(18,Math.min(56,Math.round(31+g()*7.5)))}
+function mgNames(){const s=new Set();Object.values(docs).forEach(dd=>{if(dd&&dd.drivers)dd.drivers.forEach(z=>s.add(phKey(z.name)))});return s}
+function mgName(nat){const p=MG_N[MG_NP[nat]||"en"],used=mgNames();let n="";
+  for(let i=0;i<40;i++){n=mgPick(p.f)+" "+mgPick(p.l);if(!used.has(phKey(n)))return n}
+  for(let i=0;i<40;i++){n=mgPick(p.f)+" "+String.fromCharCode(65+Math.floor(Math.random()*26))+". "+mgPick(p.l);if(!used.has(phKey(n)))return n}
+  return n}
+function mgEach(name,fn){const k=phKey(name);Object.keys(docs).forEach(did=>{const dd=docs[did];if(!dd||!dd.drivers)return;let ch=false;dd.drivers.forEach(z=>{if(phKey(z.name)===k&&fn(z,dd))ch=true});if(ch)touch(did)})}
+function mgExists(name){const k=phKey(name);return Object.values(docs).some(dd=>dd&&dd.drivers&&dd.drivers.some(z=>phKey(z.name)===k))}
+function mgSetName(old,nv){const ok=phKey(old),nk=phKey(nv);
+  mgEach(old,z=>{z.name=nv;return true});
+  if(ok!==nk&&PH.has(ok)){const v=PH.get(ok);phSave(old,null);phSave(nv,v)}
+  Object.keys(docs).forEach(did=>{const dd=docs[did];if(!dd||!Array.isArray(dd.entryPresets))return;let ch=false;dd.entryPresets.forEach(p=>(p.cars||[]).forEach(c=>{if(c.dn&&phKey(c.dn)===ok){c.dn=nv;ch=true}}));if(ch)touch(did)})}
+function mgSetAge(name,yr,a){if(a===""||a==null){mgEach(name,z=>{z.age="";return true});return}
+  const birth=yr-a;mgEach(name,(z,dd)=>{const v=dd.year-birth;z.age=v>=0&&v<=120?v:"";return true})}
+function mgSetNat(name,v){mgEach(name,z=>{z.nat=v;return true})}
+function mgSetHome(name,v){mgEach(name,z=>{if(v)z.hometown=v;else delete z.hometown;return true})}
+/* randomize one field of one person; returns 1 when something changed */
+function mgRandOne(e,f,onlyBlank){
+  const has={name:false,age:e.age!==""&&e.age!=null&&!isNaN(e.age),nat:!!e.nat,home:!!e.home}[f];
+  if(onlyBlank&&has)return 0;
+  if(f==="nat"){const v=mgNat();mgSetNat(e.name,v);e.nat=v;return 1}
+  if(f==="name"){const nn=mgName(e.nat);mgSetName(e.name,nn);e.name=nn;return 1}
+  if(f==="age"){const a=mgAge(e.status==="Retired");mgSetAge(e.name,e.year,a);e.age=a;return 1}
+  if(f==="home"){const h=mgHome(e.nat);if(!h)return 0;mgSetHome(e.name,h);e.home=h;return 1}
+  return 0}
+function mgEdit(t){const f=t.dataset.mg,tr=t.closest("tr");if(!tr)return;const old=tr.dataset.n;let v=t.value;
+  if(f==="name"){v=v.replace(/\s+/g," ").trim();if(!v){t.value=old;toast("A driver needs a name");return}
+    if(v===old){t.value=v;return}
+    if(phKey(v)!==phKey(old)&&mgExists(v)){t.value=old;toast("A driver named "+v+" already exists. Pick a different name.");return}
+    mgSetName(old,v);tr.dataset.n=v;tr.dataset.k=phKey(v);t.value=v;return}
+  if(f==="age"){const a=String(v).trim()===""?"":Math.max(0,Math.min(120,Math.round(num(v))));t.value=a;mgSetAge(old,+tr.dataset.y,a);return}
+  if(f==="nat"){v=natNorm(v);const kk=Object.keys(NATS).find(n=>n.toLowerCase()===v.toLowerCase());if(kk)v=kk;t.value=v;mgSetNat(old,v);return}
+  if(f==="home"){v=String(v).replace(/\s+/g," ").trim();t.value=v;mgSetHome(old,v);return}}
+function mgNatFix(v){v=natNorm(v);const k=Object.keys(NATS).find(n=>n.toLowerCase()===v.toLowerCase());return k||v}
+function mgAddDriver(){const d=cur(),q=i=>(($("#"+i)||{}).value||"").trim(),name=q("mgNewName").replace(/\s+/g," ");
+  if(!name){toast("Type a driver name first");return}
+  const fill=ui.mgFill===true;let nat=q("mgNewNat"),age=q("mgNewAge"),home=q("mgNewHome");nat=nat?mgNatFix(nat):"";
+  const k=phKey(name);if(d.drivers.some(z=>phKey(z.name)===k)){toast(name+" is already on the "+d.year+" roster");return}
+  const src=rosFind(d,name);let x;
+  if(src){rosAddNames(d,[name],true);x=d.drivers.find(z=>phKey(z.name)===k)}
+  else{x=mkDriver();x.name=name;d.drivers.push(x);toast("Added "+name+" to "+d.year)}
+  if(!x)return;
+  if(nat)x.nat=nat;if(home)x.hometown=home;if(age!==""&&!isNaN(age))x.age=Math.max(0,Math.min(120,Math.round(+age)));
+  if(!src&&fill){if(!x.nat)x.nat=mgNat();if(!x.hometown){const h=mgHome(x.nat);if(h)x.hometown=h}if(x.age===""||x.age==null)x.age=mgAge(false)}
+  touch(docId(d.series,d.year));if(ui.drvFilter==="Inactive"||ui.drvFilter==="Retired")ui.drvFilter="all";ui.filter="";render()}
+function mgAddRandom(){const d=cur(),n=Math.max(1,Math.min(100,Math.round(+(($("#mgRandN")||{}).value)||1)));
+  for(let i=0;i<n;i++){const x=mkDriver(),nat=mgNat();x.nat=nat;x.name=mgName(nat);x.age=mgAge(false);const h=mgHome(nat);if(h)x.hometown=h;d.drivers.push(x)}
+  touch(docId(d.series,d.year));if(ui.drvFilter==="Inactive"||ui.drvFilter==="Retired")ui.drvFilter="all";ui.filter="";toast("Added "+n+" random driver"+(n===1?"":"s")+" to "+d.year);render()}
 function vDrivers(d0){
   const f=ui.filter.toLowerCase(),by=new Map(),Y=ui.year;
   Object.values(docs).filter(x=>x&&x.series).sort((a,b)=>a.year-b.year).forEach(dd=>{
@@ -1769,6 +1861,7 @@ function vDrivers(d0){
   const cnt={all:people.length,Active:0,Inactive:0,Retired:0};people.forEach(x=>cnt[x.status]++);
   const flt=ui.drvFilter||"all";
   let list=people.filter(e=>(flt==="all"||e.status===flt)&&(!f||(e.name+" "+e.nat+" "+(e.home||"")+" "+e.status+" "+e.ent.map(z=>z.num+" "+z.team+" "+z.sn).join(" ")).toLowerCase().includes(f)));
+  DRVL=list;
   const c=ui.drvSort||"name",dir=ui.drvDir||1,first=(e,fld)=>String((e.ent[0]||{})[fld]||"");
   list.sort((a,b)=>{let r;
     if(c==="age")r=(a.age===""?999:+a.age)-(b.age===""?999:+b.age);
@@ -1786,18 +1879,124 @@ function vDrivers(d0){
   const rows=list.map(e=>{const one=z=>e.ent.map(z).join("");
     return `<tr><td class="name"><span style="display:inline-flex;align-items:center;gap:8px">${e.photo?`<img class="pic" src="${e.photo}" alt="">`:`<span class="pic ph" aria-hidden="true">${esc(e.name.trim().split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase())}</span>`}<a href="#" data-act="drvAt" data-s="${e.ent[0].s}" data-id="${e.ent[0].id}" data-y="${e.year}">${esc(e.name)}</a></span></td><td><span class="pill ${pill[e.status]}">${e.status}</span></td><td class="n">${e.age===""?'<span class="muted">–</span>':esc(e.age)}</td><td>${e.nat?natLink(e.nat):'<span class="muted">–</span>'}</td><td>${e.home?esc(e.home):'<span class="muted">–</span>'}</td>
     <td>${one(z=>`<div><span class="car">${esc(z.num)}</span></div>`)}</td><td>${one(z=>`<div>${teamLink(z)||'<span class="muted">–</span>'}</div>`)}</td><td>${one(z=>`<div><a href="#" data-act="serAt" data-s="${z.s}" data-y="${z.year}">${esc(z.sn)}</a></div>`)}</td><td class="n">${e.year}</td></tr>`}).join("");
+  const mgr=!!ui.drvMgr;
+  const rowsM=mgr?list.map(e=>{const dice=(f,t)=>`<button class="btn sm" data-act="mgDice" data-f="${f}" title="Randomize ${t}" aria-label="Randomize ${t} for ${esc(e.name)}">🎲</button>`,one=z=>e.ent.map(z).join("");
+    return `<tr data-k="${esc(phKey(e.name))}" data-n="${esc(e.name)}" data-y="${e.year}" data-st="${e.status}"><td class="name"><span style="display:inline-flex;align-items:center;gap:6px">${e.photo?`<img class="pic" src="${e.photo}" alt="">`:`<span class="pic ph" aria-hidden="true">${esc(e.name.trim().split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase())}</span>`}<input type="text" class="w-l" data-mg="name" value="${esc(e.name)}" aria-label="Driver name">${dice("name","the name")}</span></td><td><span class="pill ${pill[e.status]}">${e.status}</span></td>
+    <td><span style="display:inline-flex;gap:4px"><input type="number" min="0" max="120" class="w-xs" data-mg="age" value="${esc(e.age)}" aria-label="Age in ${e.year}" title="Age in ${e.year}. Other seasons are worked out from the birth year.">${dice("age","the age")}</span></td>
+    <td><span style="display:inline-flex;gap:4px"><input type="text" list="natListM" class="w-l" data-mg="nat" value="${esc(e.nat)}" placeholder="Country" aria-label="Nationality">${dice("nat","the nationality")}</span></td>
+    <td><span style="display:inline-flex;gap:4px"><input type="text" class="w-l" data-mg="home" value="${esc(e.home)}" placeholder="City, State" aria-label="Hometown">${dice("home","the hometown")}</span></td>
+    <td>${one(z=>`<div><span class="car">${esc(z.num)}</span></div>`)}</td><td>${one(z=>`<div>${teamLink(z)||'<span class="muted">–</span>'}</div>`)}</td><td>${one(z=>`<div>${esc(z.sn)}</div>`)}</td><td class="n">${e.year}</td></tr>`}).join(""):"";
+  const mgPanel=mgr?`<div class="card" style="padding:12px"><div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px"><b>Add to ${Y}</b>
+    <input type="text" id="mgNewName" list="rosPickM" autocomplete="off" placeholder="Name (new, or pick an existing driver)" style="width:260px" aria-label="New driver name"><datalist id="rosPickM">${rosPeople(cur()).map(e=>`<option value="${esc(e.name)}">`).join("")}</datalist>
+    <input type="text" id="mgNewNat" list="natListM" placeholder="Nationality" style="width:140px" aria-label="Nationality"><input type="number" id="mgNewAge" min="0" max="120" placeholder="Age" style="width:70px" aria-label="Age"><input type="text" id="mgNewHome" placeholder="Hometown" style="width:170px" aria-label="Hometown">
+    <button class="btn pri" data-act="mgAdd" title="Add this driver to the ${Y} roster. An existing driver's details come along.">Add driver</button>
+    <label class="small" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" class="chk" data-mgfill="1" ${ui.mgFill===true?"checked":""}> Randomize blank details</label>
+    <span class="sp"></span><input type="number" id="mgRandN" min="1" max="100" value="1" style="width:64px" aria-label="How many random drivers"><button class="btn" data-act="mgAddRand" title="Add drivers with a random name, nationality, age and hometown">Add random drivers</button></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><b>Randomize the ${list.length} driver${list.length===1?"":"s"} shown below</b><span class="sp"></span>
+    <button class="btn" data-act="mgRand" data-f="name" data-confirm="1" title="Give every shown driver a new random name (matched to their nationality). Click twice to confirm.">Names</button><button class="btn" data-act="mgRand" data-f="nat" title="Pick random nationalities, mostly American">Nationalities</button><button class="btn" data-act="mgRand" data-f="age" title="Pick random ages">Ages</button><button class="btn" data-act="mgRand" data-f="home" title="Pick a random hometown in each driver's country">Hometowns</button>
+    <label class="small" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" class="chk" data-mgblank="1" ${ui.mgBlank!==false?"checked":""}> Only fill blank nationalities, ages and hometowns</label></div>
+    <div class="help" style="margin:8px 0 0">Type in any box to change a driver. Edits apply to that driver in every series and season. An age is for the season in the last column, and the other seasons are worked out from the birth year. Use the dice on a row to randomize just that value. Names are matched to the driver's nationality, so randomize nationalities first. Randomized names are checked against every driver you already have. Photos stay with the driver when a name changes. Randomizing names can't be undone, so click Names twice to confirm. Filter or pick Active, Inactive or Retired first to limit who changes.</div></div><datalist id="natListM">${Object.keys(NATS).map(n=>`<option value="${esc(n)}">`).join("")}</datalist>`:"";
   const seg=`<div class="seg" role="group" aria-label="Filter drivers">${[["all","All Drivers",cnt.all],["Active","Active Drivers",cnt.Active],["Inactive","Inactive Drivers",cnt.Inactive],["Retired","Retired Drivers",cnt.Retired]].map(([v,n,k])=>`<button data-act="drvFilter" data-v="${v}" class="${flt===v?"on":""}">${n} ${k}</button>`).join("")}</div>`;
-  return `<div class="row"><h2>Drivers · ${list.length}</h2><span class="sp"></span><input type="text" id="filter" placeholder="Filter by name, team, #, series" value="${esc(ui.filter)}" style="width:240px"><button class="btn" data-act="ageLookup" title="Find real drivers' birth dates and fill in their ages for this season">Look up real ages</button><button class="btn" data-act="natLookup" title="Find real drivers' nationalities">Look up nationalities</button><button class="btn" data-act="homeLookup" title="Find real drivers' birthplaces">Look up hometowns</button><button class="btn" data-act="photoLookup" title="Find photos of real drivers on Wikipedia">Find all photos</button></div>
-    <div class="row">${seg}</div>
+  return `<div class="row"><h2>Drivers · ${list.length}</h2><span class="sp"></span><input type="text" id="filter" placeholder="Filter by name, team, #, series" value="${esc(ui.filter)}" style="width:240px"><button class="btn ${ui.drvMgr?"pri":""}" data-act="drvMgr" title="Edit and randomize driver names, ages, nationalities and hometowns">Driver manager</button><button class="btn" data-act="ageLookup" title="Find real drivers' birth dates and fill in their ages for this season">Look up real ages</button><button class="btn" data-act="natLookup" title="Find real drivers' nationalities">Look up nationalities</button><button class="btn" data-act="homeLookup" title="Find real drivers' birthplaces">Look up hometowns</button><button class="btn" data-act="photoLookup" title="Find photos of real drivers on Wikipedia">Find all photos</button></div>
+    <div class="row">${seg}</div>${mgPanel}
     <div class="help"><b>Active</b> drivers are on a roster in the ${Y} season. <b>Inactive</b> drivers raced in other seasons but are not in ${Y}. <b>Retired</b> drivers are the ones marked retired in their profile. The number, team and series shown are from the season in the last column. A driver who runs in more than one series is listed once.</div>
-    <div class="card tw">${list.length?`<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty">No drivers match.</div>'}</div>`;
+    <div class="card tw">${list.length?`<table><thead><tr>${head}</tr></thead><tbody>${mgr?rowsM:rows}</tbody></table>`:'<div class="empty">No drivers match.</div>'}</div>`;
 }
+/* ===== add drivers to a roster: type new names or pick existing ones ===== */
+function rosPeople(d){const on=new Set(d.drivers.map(z=>phKey(z.name))),m=new Map();
+  Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers||dd===d)return;dd.drivers.forEach(z=>{const k=phKey(z.name);if(!k||on.has(k))return;
+    const sc=(dd.series===d.series?0:1000)+Math.abs(dd.year-d.year)+(dd.year>d.year?0.5:0);let e=m.get(k);if(!e||sc<e.sc)m.set(k,{k,name:z.name,x:z,dd,sc,ret:!!(e&&e.ret)||!!z.retired});else if(z.retired)e.ret=true})});
+  return [...m.values()].sort((a,b)=>a.name.localeCompare(b.name))}
+function rosFind(d,name){const k=phKey(name);let best=null;Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers||dd===d)return;const x=dd.drivers.find(z=>phKey(z.name)===k);if(!x)return;
+  const sc=(dd.series===d.series?0:1000)+Math.abs(dd.year-d.year)+(dd.year>d.year?0.5:0);if(!best||sc<best.sc)best={x,dd,sc}});return best}
+function rosAddNames(d,names,copy){let nw=0,ex=0;const dup=[],clash=[];
+  names.forEach(nm=>{nm=String(nm).replace(/\s+/g," ").trim();if(!nm)return;const k=phKey(nm);
+    if(d.drivers.some(z=>phKey(z.name)===k)){dup.push(nm);return}
+    const src=rosFind(d,nm);let x;
+    if(src){const o=src.x;
+      if(copy){x=JSON.parse(JSON.stringify(o));x.id=uid();x.rookie=false;if(d.year>=src.dd.year)delete x.retired}
+      else{x=mkDriver();if(o.nat)x.nat=o.nat;if(o.hometown)x.hometown=o.hometown}
+      x.name=o.name;const ag=parseInt(o.age,10),a=ag+(d.year-src.dd.year);x.age=String(o.age).trim()!==""&&isFinite(ag)&&a>=14&&a<=90?a:"";
+      if(String(x.num||"").trim()!==""&&d.drivers.some(z=>String(z.num).trim()===String(x.num).trim())){clash.push(x.name);x.num=""}
+      ex++}
+    else{x=mkDriver();x.name=nm;nw++}
+    d.drivers.push(x)});
+  if(nw+ex)touch(docId(d.series,d.year));
+  const msg=[];if(nw)msg.push(nw+" new");if(ex)msg.push(ex+" existing");
+  toast((msg.length?"Added "+msg.join(" and ")+" driver"+(nw+ex===1?"":"s"):"Nothing added")+(dup.length?". Already on the roster: "+dup.join(", "):"")+(clash.length?". Car number left blank for "+clash.join(", ")+" because it is taken":"")+".");
+  return nw+ex}
+function modalPickDrv(){
+  const m=ui.modal,d=cur(),q=(m.q||"").trim().toLowerCase(),all=rosPeople(d),list=all.filter(e=>!q||(e.name+" "+(e.x.team||"")+" "+(e.x.num||"")).toLowerCase().includes(q)),n=Object.keys(m.sel).length;
+  return `<div class="dlg" role="dialog" aria-label="Pick existing drivers" data-s="${ui.series}" style="max-width:760px"><header><h3>Add existing drivers to ${d.year}</h3><span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>
+  <div class="body" style="display:flex;flex-direction:column;gap:12px">
+    <div class="help">Drivers from your other seasons and series that aren't on this roster yet. Tick the ones to add. Their nationality, hometown and age (adjusted for the year) always come along.</div>
+    <div class="row" style="gap:8px"><input type="text" id="pkq" placeholder="Search by name, team or #" value="${esc(m.q||"")}" style="width:260px"><button class="btn sm" data-act="pkAll">Tick all ${list.length} shown</button><button class="btn sm" data-act="pkNone">Clear ticks</button><span class="sp"></span>
+      <label class="small" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" class="chk" data-pk="copy" ${m.copy?"checked":""}> Also copy number, team, make, sponsor and ratings</label></div>
+    <div class="card tw" style="max-height:420px;overflow:auto">${list.length?`<table><thead><tr><th></th><th>Driver</th><th>Last on</th><th>#</th><th>Team</th></tr></thead><tbody>${list.map(e=>`<tr><td><input type="checkbox" class="chk" data-pk="${esc(e.k)}" ${m.sel[e.k]?"checked":""} aria-label="Add ${esc(e.name)}"></td><td class="name">${esc(e.name)}${e.ret?' <span class="pill rk">Retired</span>':""}</td><td class="small muted">${e.dd.year} ${esc(e.dd.name)}</td><td>${esc(e.x.num||"")}</td><td class="small">${esc(e.x.team||"")}</td></tr>`).join("")}</tbody></table>`:`<div class="empty">${all.length?"No drivers match.":"Every driver you have is already on this roster."}</div>`}</div>
+  </div>
+  <footer><span class="small muted">${n} ticked</span><span class="sp"></span><button class="btn pri" data-act="pkAdd" ${n?"":"disabled"}>Add ${n||""} driver${n===1?"":"s"}</button></footer></div>`}
+/* ===== contracts, salaries and payrolls ===== */
+const parseMoney=v=>{const s=String(v==null?"":v).toLowerCase().replace(/[$,\s]/g,"");if(!s)return "";const m=s.match(/^(\d*\.?\d+)([kmb])?$/);if(!m)return NaN;return Math.round(parseFloat(m[1])*({k:1e3,m:1e6,b:1e9})[m[2]||""]||parseFloat(m[1]))};
+const money=n=>n===""||n==null||isNaN(n)?"–":Math.abs(n)>=1e6?"$"+(Math.round(n/1e4)/100)+"M":Math.abs(n)>=1e4?"$"+Math.round(n/1e3)+"K":"$"+Math.round(n).toLocaleString("en-US");
+const moneyFull=n=>n===""||n==null||isNaN(n)?"":Math.round(n).toLocaleString("en-US");
+const hasSal=x=>x.sal!==""&&x.sal!=null&&!isNaN(x.sal)&&+x.sal>0;
+const hasEnd=x=>x.cEnd!==""&&x.cEnd!=null&&!isNaN(x.cEnd);
+/* none, active, expiring (last year of the deal) or expired */
+const conSt=(x,y)=>{if(!hasSal(x)&&!hasEnd(x))return "none";if(hasEnd(x)&&+x.cEnd<y)return "expired";if(hasEnd(x)&&+x.cEnd===y)return "expiring";return hasSal(x)?"active":"none"};
+const conPaid=(x,y)=>{const s=conSt(x,y);return (s==="active"||s==="expiring")&&hasSal(x)};
+const CON_LBL={none:"No contract",active:"Under contract",expiring:"Expiring",expired:"Expired"};
+const payCfg=d=>Object.assign({cap:"",floor:""},d.settings&&d.settings.pay);
+function careerPay(name){const k=phKey(name);let t=0,n=0;Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers)return;dd.drivers.forEach(z=>{if(phKey(z.name)===k&&conPaid(z,dd.year)){t+=+z.sal;n++}})});return {t,n}}
+function payTeams(d){const sh=agg([d],(a,x)=>x.id,true),g=new Map();
+  d.drivers.forEach(x=>{const k=teamKey(x);let o=g.get(k);if(!o){o={name:teamName(x),n:0,ct:0,pay:0,pts:0,un:!String(x.team||"").trim()};g.set(k,o)}
+    const z=sh.get(x.id)||{};o.n++;o.pts+=z.pts||0;if(conPaid(x,d.year)){o.pay+=+x.sal;o.ct++}});
+  return [...g.values()].sort((a,b)=>b.pay-a.pay||a.name.localeCompare(b.name))}
+function vPayroll(d){
+  const y=d.year,cfg=payCfg(d),cap=+cfg.cap>0?+cfg.cap:0,flo=+cfg.floor>0?+cfg.floor:0,f=ui.filter.toLowerCase();
+  const teams=payTeams(d),paid=d.drivers.filter(x=>conPaid(x,y)),total=paid.reduce((a,x)=>a+ +x.sal,0),top=paid.slice().sort((a,b)=>b.sal-a.sal)[0];
+  const cnt={expiring:0,expired:0};d.drivers.forEach(x=>{const s=conSt(x,y);if(cnt[s]!=null)cnt[s]++});
+  const mx=Math.max(1,...teams.map(t=>t.pay),cap);
+  const tRows=teams.map(t=>{const over=cap&&!t.un&&t.pay>cap,under=flo&&!t.un&&t.ct&&t.pay<flo;
+    const stat=t.un?'<span class="muted">–</span>':over?`<span class="pill rk">Over cap by ${money(t.pay-cap)}</span>`:under?`<span class="pill">Under floor by ${money(flo-t.pay)}</span>`:cap?`<span class="pill ok">${money(cap-t.pay)} room</span>`:'<span class="muted">–</span>';
+    return `<tr><td class="name"><b>${t.un?'<span class="muted">Unattached</span>':teamLink({team:t.name})}</b><div style="height:4px;margin-top:4px;border-radius:2px;background:var(--line,#ddd)"><div style="height:4px;border-radius:2px;width:${Math.round(100*t.pay/mx)}%;background:${over?"#c0392b":"var(--acc,#2a6)"}"></div></div></td><td class="n">${t.n}</td><td class="n"><b>${money(t.pay)}</b></td><td>${stat}</td><td class="n">${t.ct?money(t.pay/t.ct):"–"}</td><td class="n">${fmt(t.pts,0)}</td><td class="n">${t.pts>0&&t.pay?money(t.pay/t.pts):"–"}</td></tr>`}).join("");
+  const sk=ui.paySort||"sal",dir=ui.payDir||-1,sh=agg([d],(a,x)=>x.id,true);
+  let list=d.drivers.filter(x=>!f||(x.name+" "+x.team+" "+x.num).toLowerCase().includes(f));
+  list.sort((a,b)=>{let r;if(sk==="sal")r=(hasSal(a)?+a.sal:-1)-(hasSal(b)?+b.sal:-1);else if(sk==="cEnd")r=(hasEnd(a)?+a.cEnd:-1)-(hasEnd(b)?+b.cEnd:-1);else if(sk==="st")r=conSt(a,y).localeCompare(conSt(b,y));else if(sk==="num")r=num(a.num)-num(b.num);else r=String(a[sk]||"").localeCompare(String(b[sk]||""),undefined,{sensitivity:"base"});return r*dir||a.name.localeCompare(b.name)});
+  const th=([k,n])=>`<th class="s ${sk===k?"on":""}" data-act="sortPay" data-v="${k}">${n}${sk===k?(dir>0?" ▲":" ▼"):""}</th>`;
+  const cRows=list.map(x=>{const st=conSt(x,y),left=hasEnd(x)?+x.cEnd-y:null;
+    const ext=st==="expiring"||st==="expired"?[1,2,3].map(n=>`<button class="btn sm" data-act="payExt" data-id="${x.id}" data-n="${n}" title="${st==="expired"?"Re-sign":"Extend"} for ${n} year${n>1?"s":""}${num(ui.payRaise)?" with a "+num(ui.payRaise)+"% raise":""}">+${n}</button>`).join(" "):"";
+    return `<tr><td><span class="car">${esc(x.num)}</span></td><td class="name"><a href="#" data-act="drv" data-id="${x.id}">${esc(x.name)}</a></td><td>${x.team?teamLink(x):'<span class="muted">–</span>'}</td>
+      <td><input type="text" class="w-l" data-ed="drv" data-id="${x.id}" data-k="sal" value="${moneyFull(x.sal)}" placeholder="e.g. 2.5m" aria-label="Salary for ${esc(x.name)}"></td>
+      <td><input type="number" class="w-s" min="1900" max="2200" data-ed="drv" data-id="${x.id}" data-k="cEnd" value="${hasEnd(x)?esc(x.cEnd):""}" placeholder="year" aria-label="Contract ends after, ${esc(x.name)}"></td>
+      <td class="n">${left==null?'<span class="muted">–</span>':left<0?'<span class="muted">0</span>':left+1}</td><td><span class="pill ${st==="active"?"ok":st==="expired"?"rk":""}">${CON_LBL[st]}</span></td><td>${ext}</td></tr>`}).join("");
+  const car=new Map();Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers)return;dd.drivers.forEach(z=>{if(!conPaid(z,dd.year))return;const k=phKey(z.name);let o=car.get(k);if(!o)car.set(k,o={name:z.name,t:0,n:0,mx:0});o.t+=+z.sal;o.n++;o.mx=Math.max(o.mx,+z.sal)})});
+  const tops=[...car.values()].sort((a,b)=>b.t-a.t).slice(0,10);
+  const hist=docsFor(ui.series).map(dd=>{const p=dd.drivers.filter(x=>conPaid(x,dd.year));if(!p.length)return "";const t=p.reduce((a,x)=>a+ +x.sal,0),b=p.slice().sort((a,c)=>c.sal-a.sal)[0];return `<tr><td>${dd.year}</td><td class="n">${p.length}</td><td class="n"><b>${money(t)}</b></td><td class="n">${money(t/p.length)}</td><td>${esc(b.name)} <span class="muted">${money(b.sal)}</span></td></tr>`}).join("");
+  return `<div class="row"><h2>${esc(d.name)} Contracts · ${y}</h2><span class="sp"></span><input type="text" id="filter" placeholder="Filter by name, team, #" value="${esc(ui.filter)}" style="width:210px"><button class="btn pri" data-act="paySal" title="Work out salaries from driver ratings">Auto-set salaries</button></div>
+    <div class="tiles"><div><b>${money(total)}</b><small>Total payroll</small></div><div><b>${paid.length}</b><small>Drivers paid</small></div><div><b>${paid.length?money(total/paid.length):"–"}</b><small>Average salary</small></div><div><b>${top?money(top.sal):"–"}</b><small>${top?esc(top.name):"Top salary"}</small></div><div><b>${cnt.expiring}</b><small>Expiring this year</small></div><div><b>${cnt.expired}</b><small>Expired, unsigned</small></div></div>
+    <div class="card" style="padding:12px"><div class="row" style="gap:14px;flex-wrap:wrap"><label class="fld">Team salary cap<input type="text" class="w-l" data-pay="cap" value="${moneyFull(cfg.cap)}" placeholder="No cap"></label><label class="fld">Minimum payroll<input type="text" class="w-l" data-pay="floor" value="${moneyFull(cfg.floor)}" placeholder="No minimum"></label><label class="fld">Raise when re-signing (%)<input type="number" class="w-s" data-pay="raise" step="1" value="${esc(ui.payRaise||"")}" placeholder="0"></label>
+      <span class="small muted" style="flex:1;min-width:240px">Enter amounts like 2500000, 2.5m or 850k. A driver counts toward payroll while their contract runs, including the last year. Expired contracts don't count until re-signed with the +1, +2 or +3 year buttons.</span></div></div>
+    <h3>Teams</h3><div class="card tw">${teams.length?`<table><thead><tr><th>Team</th><th class="n">Cars</th><th class="n">Payroll</th><th>Cap</th><th class="n">Avg salary</th><th class="n">Points</th><th class="n" title="Payroll divided by team points">Cost per point</th></tr></thead><tbody>${tRows}</tbody></table>`:'<div class="empty">Add drivers on the Roster tab first.</div>'}</div>
+    <h3>Contracts</h3><div class="card tw">${list.length?`<table><thead><tr>${th(["num","#"])}${th(["name","Driver"])}${th(["team","Team"])}${th(["sal","Salary"])}${th(["cEnd","Through"])}<th class="n" title="Seasons left including this one">Years</th>${th(["st","Status"])}<th></th></tr></thead><tbody>${cRows}</tbody></table>`:'<div class="empty">No drivers match.</div>'}</div>
+    ${tops.length?`<h3>Top career earners</h3><div class="card tw"><table><thead><tr><th>Driver</th><th class="n">Seasons paid</th><th class="n">Career salary</th><th class="n">Best year</th></tr></thead><tbody>${tops.map(o=>`<tr><td class="name">${drvByName(o.name,ui.series)}</td><td class="n">${o.n}</td><td class="n"><b>${money(o.t)}</b></td><td class="n">${money(o.mx)}</td></tr>`).join("")}</tbody></table></div>`:""}
+    ${hist?`<h3>Payroll by season · ${esc(d.name)}</h3><div class="card tw"><table><thead><tr><th>Season</th><th class="n">Drivers paid</th><th class="n">Payroll</th><th class="n">Average</th><th>Top salary</th></tr></thead><tbody>${hist}</tbody></table></div>`:""}`;
+}
+function modalPaySal(){
+  const m=ui.modal,d=cur(),n=d.drivers.filter(x=>!m.blank||!hasSal(x)).length;
+  return `<div class="dlg" role="dialog" aria-label="Auto-set salaries" data-s="${ui.series}" style="max-width:560px"><header><h3>Auto-set salaries</h3><span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>
+  <div class="body" style="display:flex;flex-direction:column;gap:12px">
+    <div class="help">Salaries are spread between the lowest and highest amount below by each driver's average driver rating, so the best-rated driver gets the highest pay. Drivers without ratings count as average. Every driver changed also gets a contract that starts with the season shown.</div>
+    <div class="row" style="gap:12px;flex-wrap:wrap"><label class="fld">Lowest salary<input type="text" class="w-l" data-ps="min" value="${moneyFull(m.min)}"></label><label class="fld">Highest salary<input type="text" class="w-l" data-ps="max" value="${moneyFull(m.max)}"></label><label class="fld">Contract length from (years)<input type="number" class="w-s" min="1" max="10" data-ps="len" value="${m.len}"></label><label class="fld">to (years)<input type="number" class="w-s" min="1" max="10" data-ps="len2" value="${m.len2}"></label></div>
+    <div class="small muted">Each driver gets a random length between the two numbers. Use the same number in both for a fixed length.</div>
+    <label class="row" style="gap:6px"><input type="checkbox" class="chk" data-ps="blank" ${m.blank?"checked":""}> <span class="small">Only drivers without a salary</span></label>
+    <div class="small muted">${n} driver${n===1?"":"s"} in ${d.year} will be changed.</div></div>
+  <footer><span class="sp"></span><button class="btn pri" data-act="psApply" ${n?"":"disabled"}>Set ${n} salar${n===1?"y":"ies"}</button></footer></div>`}
 function vRoster(d){
   const f=ui.filter.toLowerCase();
   const list=d.drivers.filter(x=>!f||(x.name+" "+x.team+" "+x.num+" "+x.make).toLowerCase().includes(f));
   if(ui.rosSort){const c=ui.rosSort,dir=ui.rosDir;list.sort((a,b)=>{let r;if(c==="num")r=num(a.num)-num(b.num)||String(a.num).localeCompare(String(b.num));else if(c==="age")r=(a.age===""||a.age==null?999:+a.age)-(b.age===""||b.age==null?999:+b.age);else if(c==="pf"||c==="rookie"||c==="charter")r=(a[c]?1:0)-(b[c]?1:0);else r=String(a[c]||"").localeCompare(String(b[c]||""),undefined,{sensitivity:"base"});return r*dir||a.name.localeCompare(b.name)})}
   const rows=list.map(x=>`<tr><td><input type="text" class="w-xs" data-ed="drv" data-id="${x.id}" data-k="num" value="${esc(x.num)}" aria-label="Car number"></td>
-    <td><input type="text" class="w-l" data-ed="drv" data-id="${x.id}" data-k="name" value="${esc(x.name)}" aria-label="Driver name"></td>
+    <td><input type="text" class="w-l" list="rosPick" autocomplete="off" placeholder="Type a name or pick a driver" data-ed="drv" data-id="${x.id}" data-k="name" value="${esc(x.name)}" aria-label="Driver name" title="Type a new name, or pick one of your existing drivers to bring their details along"></td>
     <td><input type="number" class="w-xs" min="0" max="120" data-ed="drv" data-id="${x.id}" data-k="age" value="${esc(x.age==null?"":x.age)}" aria-label="Age"></td>
     <td><input type="text" class="w-tm" data-ed="drv" data-id="${x.id}" data-k="team" value="${esc(x.team)}" aria-label="Team"></td>
     <td><select class="w-xl" data-ed="drv" data-id="${x.id}" data-k="make" aria-label="Make"><option value=""></option>${(makeNames(d).includes(x.make)||!x.make?makeNames(d):makeNames(d).concat([x.make])).map(m=>`<option ${m===x.make?"selected":""}>${esc(m)}</option>`).join("")}</select></td>
@@ -1809,7 +2008,7 @@ function vRoster(d){
     <td><button class="btn sm" data-act="drv" data-id="${x.id}">Card</button> <button class="btn sm" data-act="mergeOpen" data-id="${x.id}" title="Merge into another driver, for example to fix a misspelled name">Merge</button> <button class="btn sm danger" data-act="deldrv" data-id="${x.id}" data-confirm="1">✕</button></td></tr>`).join("");
   return `<div class="row"><h2>${esc(d.name)} Roster · ${d.drivers.length}</h2><span class="sp"></span>
     <input type="text" id="filter" placeholder="Filter by name, team, #" value="${esc(ui.filter)}" style="width:210px">
-    ${d.drivers.length?`<button class="btn danger" data-act="clearRoster" data-confirm="1" title="Removes every driver. Race results are removed too, since they belong to those drivers.">${d.races.some(r=>r.done)?"Clear roster and results":"Clear roster"}</button>`:""}<button class="btn" data-act="adddrv">+ Add driver</button><button class="btn pri" data-act="carPick">Import .car files</button><input type="file" id="carFile" accept=".car" multiple hidden></div>
+    ${d.drivers.length?`<button class="btn danger" data-act="clearRoster" data-confirm="1" title="Removes every driver. Race results are removed too, since they belong to those drivers.">${d.races.some(r=>r.done)?"Clear roster and results":"Clear roster"}</button>`:""}<datalist id="rosPick">${rosPeople(d).map(e=>`<option value="${esc(e.name)}">`).join("")}</datalist><button class="btn" data-act="adddrv" title="Add an empty row. Type a name in it, or pick an existing driver from the suggestions.">+ Add driver</button><button class="btn" data-act="pickDrv" title="Tick several existing drivers to add at once">Pick several…</button><button class="btn" data-act="carPick">Import .car files</button><input type="file" id="carFile" accept=".car" multiple hidden></div>
     ${emptyHint(d)}
     <div class="card tw">${list.length?`<table><thead><tr>${[["num","#"],["name","Driver"],["age","Age"],["team","Team"],["make","Make"]].concat(clsOn(d)?[["cls","Class"]]:[],[["sponsor","Sponsor"],["pf","Points"],["rookie","Rookie"],["charter","Charter"]]).map(([c,n])=>`<th class="s ${ui.rosSort===c?"on":""}" data-act="sortRos" data-v="${c}" ${c==="pf"?'title="Counts in the driver standings"':c==="charter"?'title="Charter cars are always in simulated races and qualifying"':""}>${n}${ui.rosSort===c?(ui.rosDir>0?" ▲":" ▼"):""}</th>`).join("")}<th></th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty">No drivers yet.</div>'}</div>
     <p class="small muted">“Charter” cars are always in simulated races and qualifying (you can turn this off in the simulate box). “Points” marks drivers who are running for the championship. Part-timers can stay unchecked and still get results and stats. Edits save automatically.</p>`;
@@ -2070,6 +2269,7 @@ function modalBulk(){
   const nSel=ds.filter(x=>m.sel[x.id]).length,keys=RALL(cur()).filter(r=>m.keys[r[0]]);
   const grp=(g,n)=>`<div class="bk-g"><div class="small muted" style="text-transform:uppercase;letter-spacing:.06em">${n}</div><div class="bk-w">${RATEV(cur()).filter(r=>r[2]===g).map(([k,nm])=>`<label class="row" style="gap:6px"><input type="checkbox" class="chk" data-bkr="${k}" ${m.keys[k]?"checked":""}> ${nm}</label>`).join("")}</div></div>`;
   const opDesc=m.op==="set"?`set to ${Math.min(m.a,m.b)}–${Math.max(m.a,m.b)}`:m.op==="add"?`${m.a>=0?"add":"subtract"} ${Math.abs(m.a)} point${Math.abs(m.a)===1?"":"s"}`:`multiply by ${m.a}%`;
+  const opDesc2=m.op==="rand"?`randomize ${Math.min(m.a,m.b)}–${Math.max(m.a,m.b)}${m.rblank?" (empty only)":""}`:opDesc;
   return `<div class="dlg" role="dialog" aria-label="Bulk edit ratings" data-s="${ui.series}" style="max-width:820px"><header><h3>Bulk edit ratings</h3><span class="muted">${esc(d.name)} · ${d.year}</span><span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>
   <div class="body" style="display:flex;flex-direction:column;gap:16px">
     <div class="sect"><h3 style="font-size:17px">1. Which drivers</h3>
@@ -2080,12 +2280,13 @@ function modalBulk(){
       <div class="row"><button class="btn sm" data-act="bkKeys" data-v="d">All driver</button><button class="btn sm" data-act="bkKeys" data-v="p">All pit crew</button><button class="btn sm" data-act="bkKeys" data-v="v">All vehicle</button><button class="btn sm" data-act="bkKeys" data-v="all">Everything</button><button class="btn sm" data-act="bkKeys" data-v="none">None</button></div>
       <div class="bk-r">${grp("d","Driver")}${grp("p","Pit crew")}${grp("v","Vehicle")}</div></div>
     <div class="sect"><h3 style="font-size:17px">3. What to do</h3>
-      <div class="fields"><label class="fld">Action<select data-bkp="op" style="width:230px"><option value="add" ${m.op==="add"?"selected":""}>Add or subtract points</option><option value="scale" ${m.op==="scale"?"selected":""}>Multiply by a percent</option><option value="set" ${m.op==="set"?"selected":""}>Set to a min and max</option></select></label>
-        <label class="fld">${m.op==="set"?"Min":m.op==="add"?"Points (negative to subtract)":"Percent (100 = no change)"}<input type="number" data-bkp="a" value="${m.a}"></label>
-        ${m.op==="set"?`<label class="fld">Max<input type="number" data-bkp="b" value="${m.b}"></label>`:""}</div>
-      <div class="small muted">Ratings stay whole numbers between 0 and 100. Adding or multiplying skips drivers who have no rating there. Setting fills it in for everyone selected.</div></div>
+      <div class="fields"><label class="fld">Action<select data-bkp="op" style="width:230px"><option value="add" ${m.op==="add"?"selected":""}>Add or subtract points</option><option value="scale" ${m.op==="scale"?"selected":""}>Multiply by a percent</option><option value="set" ${m.op==="set"?"selected":""}>Set to a min and max</option><option value="rand" ${m.op==="rand"?"selected":""}>Randomize between a min and max</option></select></label>
+        <label class="fld">${m.op==="set"||m.op==="rand"?"Min":m.op==="add"?"Points (negative to subtract)":"Percent (100 = no change)"}<input type="number" data-bkp="a" value="${m.a}"></label>
+        ${m.op==="set"||m.op==="rand"?`<label class="fld">Max<input type="number" data-bkp="b" value="${m.b}"></label>`:""}</div>
+      ${m.op==="rand"?`<label class="row" style="gap:6px"><input type="checkbox" class="chk" data-bkblank="1" ${m.rblank?"checked":""}> <span class="small">Only ratings that are empty</span></label>`:""}
+      <div class="small muted">Ratings stay whole numbers between 0 and 100. Adding or multiplying skips drivers who have no rating there. Setting fills it in for everyone selected. Randomize gives each selected driver their own random value between the min and max for every rating ticked (with min and max ratings, each one gets its own random range inside those limits).</div></div>
   </div>
-  <footer><span class="small muted">${nSel} driver${nSel===1?"":"s"} × ${keys.length} rating${keys.length===1?"":"s"}: ${opDesc}</span><span class="sp"></span><button class="btn pri" data-act="bkApply" data-confirm="1" ${nSel&&keys.length?"":"disabled"}>Apply</button></footer></div>`;
+  <footer><span class="small muted">${nSel} driver${nSel===1?"":"s"} × ${keys.length} rating${keys.length===1?"":"s"}: ${opDesc2}</span><span class="sp"></span><button class="btn pri" data-act="bkApply" data-confirm="1" ${nSel&&keys.length?"":"disabled"}>Apply</button></footer></div>`;
 }
 function rbNew(l,p){return Math.max(1,Math.round(num(l)*(1+p/100)))}
 function rbList(d,m){return d.races.map((r,i)=>`<label class="row" style="gap:8px;padding:3px 0"><input type="checkbox" class="chk" data-rb="${r.id}" ${m.sel[r.id]?"checked":""}> <span class="muted" style="min-width:24px">${i+1}</span> <span>${esc(r.name)||"Unnamed race"}</span> <span class="muted small">${esc(r.track)}</span><span class="sp"></span>${r.laps?(m.sel[r.id]&&m.pct?`<span class="muted">${esc(r.laps)} → <b>${rbNew(r.laps,m.pct)}</b> laps</span>`:`<span class="muted">${esc(r.laps)} laps</span>`):'<span class="muted small">no laps set</span>'}</label>`).join("")}
@@ -2979,7 +3180,7 @@ function modalDriver(){
   <div class="body"><div class="row" style="gap:12px;margin-bottom:12px"><label class="fld">Series<select data-tf="sf"><option value="all">All series</option>${serOpts.map(([k,n])=>`<option value="${k}" ${sf===k?"selected":""}>${esc(n)}</option>`).join("")}</select></label>
     <label class="fld">Season<select data-tf="yf"><option value="all" ${yf==="all"?"selected":""}>All seasons</option>${yrsL.map(y=>`<option value="${y}" ${yf===y?"selected":""}>${y}</option>`).join("")}</select></label></div>
   <div class="grid2"><div><h3>Driver ratings <span class="muted" style="font-size:15px">avg ${avgRate(dr,"d")==null?"–":f1(avgRate(dr,"d"))}</span></h3>${RATEV(d).filter(r=>r[2]==="d").map(([c,n])=>{const v=rg(dr,c);return `<div class="rt"><span>${n}</span><i><b style="margin-left:${v?v.a:0}%;width:${v?Math.max(v.b-v.a,1):0}%"></b></i><span class="n">${rtxt(v)}</span></div>`}).join("")}</div>
-  <div><h3>${esc(scope)}</h3><dl class="kv" style="margin-top:6px"><dt>Retired</dt><dd><label class="row" style="gap:6px"><input type="checkbox" class="chk" data-ed="drv" data-id="${dr.id}" data-k="retired" ${dr.retired?"checked":""}> <span class="small muted">No longer racing</span></label></dd><dt>Age</dt><dd><input type="number" class="w-s" min="0" max="120" data-ed="drv" data-id="${dr.id}" data-k="age" value="${esc(dr.age==null?"":dr.age)}" aria-label="Age" placeholder="–"></dd><dt>Photo</dt><dd><div class="row" style="gap:10px;align-items:flex-end">${photoOf(dr.name)?`<img class="pic xl" src="${photoOf(dr.name)}" alt="">`:""}<label class="btn sm" style="cursor:pointer">Upload<input type="file" accept="image/*" data-photo="up" hidden></label><button class="btn sm" data-act="photoFind" ${ui.modal.picBusy?"disabled":""}>${ui.modal.picBusy?"Searching…":"Find on Wikipedia"}</button>${photoOf(dr.name)?`<button class="btn sm" data-act="photoDel">Remove</button>`:""}</div>${ui.modal.picMsg?`<div class="small muted">${esc(ui.modal.picMsg)}</div>`:""}<div class="small muted">Saved small on this device&#39;s copy of your league. Wikipedia photos come from Wikimedia Commons, so check each image&#39;s license before sharing.</div></dd><dt>Nationality</dt><dd><input type="text" list="natList" class="w-l" data-ed="drv" data-id="${dr.id}" data-k="nat" value="${esc(dr.nat||"")}" aria-label="Nationality" placeholder="–"> <span class="natflag">${flagHtml(dr.nat)}</span><datalist id="natList">${Object.keys(NATS).map(c=>`<option value="${c}">`).join("")}</datalist></dd><dt>Hometown</dt><dd><input type="text" class="w-l" data-ed="drv" data-id="${dr.id}" data-k="hometown" value="${esc(dr.hometown||"")}" aria-label="Hometown" placeholder="City, State"></dd>${ents.length===1?`<dt>Points</dt><dd><b>${s.pts}</b></dd>`:""}<dt>Starts</dt><dd>${s.starts}</dd><dt>Crown jewels</dt><dd>${(()=>{const ids=new Set(ents.flatMap(e=>e.dxs.map(q=>q.id)));const w=crownRaces(sel).filter(z=>z.dv&&ids.has(z.dv.id));return w.length?`<b>${w.length}</b> <span class="small muted">${w.map(z=>`<span class="gem">◆</span> ${z.dd.year} ${esc(z.r.name||z.r.track)}`).join(" · ")}</span>`:"0"})()}</dd><dt>Wins / Poles</dt><dd>${s.wins} / ${s.poles}</dd><dt>Top 5 / Top 10</dt><dd>${s.t5} / ${s.t10}</dd>${s.ptf<s.starts?`<dt>Points finishes</dt><dd>${s.ptf} of ${s.starts}</dd>`:""}${s.fl>0?`<dt>Fastest laps</dt><dd>${s.fl}</dd>`:""}<dt>Laps led</dt><dd>${s.led}</dd><dt>Laps completed</dt><dd>${s.laps}</dd><dt>Avg start / finish</dt><dd>${s.avgS!=null?fmt(s.avgS):"–"} / ${s.avgF!=null?fmt(s.avgF):"–"}</dd><dt>DNFs</dt><dd>${s.dnf}</dd></dl></div></div>
+  <div><h3>${esc(scope)}</h3><dl class="kv" style="margin-top:6px"><dt>Retired</dt><dd><label class="row" style="gap:6px"><input type="checkbox" class="chk" data-ed="drv" data-id="${dr.id}" data-k="retired" ${dr.retired?"checked":""}> <span class="small muted">No longer racing</span></label></dd><dt>Age</dt><dd><input type="number" class="w-s" min="0" max="120" data-ed="drv" data-id="${dr.id}" data-k="age" value="${esc(dr.age==null?"":dr.age)}" aria-label="Age" placeholder="–"></dd><dt>Contract</dt><dd><div class="row" style="gap:6px;flex-wrap:wrap"><input type="text" class="w-l" data-ed="drv" data-id="${dr.id}" data-k="sal" value="${moneyFull(dr.sal)}" placeholder="Salary, e.g. 2.5m" aria-label="Salary"><span class="small muted">through</span><input type="number" class="w-s" data-ed="drv" data-id="${dr.id}" data-k="cEnd" value="${hasEnd(dr)?esc(dr.cEnd):""}" placeholder="year" aria-label="Contract ends after"><span class="pill ${conSt(dr,cur().year)==="active"?"ok":conSt(dr,cur().year)==="expired"?"rk":""}">${CON_LBL[conSt(dr,cur().year)]}</span></div>${(()=>{const c=careerPay(dr.name);return c.n?`<div class="small muted">Career salary ${money(c.t)} over ${c.n} season${c.n===1?"":"s"}</div>`:""})()}</dd><dt>Photo</dt><dd><div class="row" style="gap:10px;align-items:flex-end">${photoOf(dr.name)?`<img class="pic xl" src="${photoOf(dr.name)}" alt="">`:""}<label class="btn sm" style="cursor:pointer">Upload<input type="file" accept="image/*" data-photo="up" hidden></label><button class="btn sm" data-act="photoFind" ${ui.modal.picBusy?"disabled":""}>${ui.modal.picBusy?"Searching…":"Find on Wikipedia"}</button>${photoOf(dr.name)?`<button class="btn sm" data-act="photoDel">Remove</button>`:""}</div>${ui.modal.picMsg?`<div class="small muted">${esc(ui.modal.picMsg)}</div>`:""}<div class="small muted">Saved small on this device&#39;s copy of your league. Wikipedia photos come from Wikimedia Commons, so check each image&#39;s license before sharing.</div></dd><dt>Nationality</dt><dd><input type="text" list="natList" class="w-l" data-ed="drv" data-id="${dr.id}" data-k="nat" value="${esc(dr.nat||"")}" aria-label="Nationality" placeholder="–"> <span class="natflag">${flagHtml(dr.nat)}</span><datalist id="natList">${Object.keys(NATS).map(c=>`<option value="${c}">`).join("")}</datalist></dd><dt>Hometown</dt><dd><input type="text" class="w-l" data-ed="drv" data-id="${dr.id}" data-k="hometown" value="${esc(dr.hometown||"")}" aria-label="Hometown" placeholder="City, State"></dd>${ents.length===1?`<dt>Points</dt><dd><b>${s.pts}</b></dd>`:""}<dt>Starts</dt><dd>${s.starts}</dd><dt>Crown jewels</dt><dd>${(()=>{const ids=new Set(ents.flatMap(e=>e.dxs.map(q=>q.id)));const w=crownRaces(sel).filter(z=>z.dv&&ids.has(z.dv.id));return w.length?`<b>${w.length}</b> <span class="small muted">${w.map(z=>`<span class="gem">◆</span> ${z.dd.year} ${esc(z.r.name||z.r.track)}`).join(" · ")}</span>`:"0"})()}</dd><dt>Wins / Poles</dt><dd>${s.wins} / ${s.poles}</dd><dt>Top 5 / Top 10</dt><dd>${s.t5} / ${s.t10}</dd>${s.ptf<s.starts?`<dt>Points finishes</dt><dd>${s.ptf} of ${s.starts}</dd>`:""}${s.fl>0?`<dt>Fastest laps</dt><dd>${s.fl}</dd>`:""}<dt>Laps led</dt><dd>${s.led}</dd><dt>Laps completed</dt><dd>${s.laps}</dd><dt>Avg start / finish</dt><dd>${s.avgS!=null?fmt(s.avgS):"–"} / ${s.avgF!=null?fmt(s.avgF):"–"}</dd><dt>DNFs</dt><dd>${s.dnf}</dd></dl></div></div>
   <h3 style="margin-top:16px">By season</h3><div class="tw"><table><thead><tr><th>Year</th>${multiH?"<th>Series</th>":""}<th class=n>#</th><th class=n>Age</th><th>Team</th><th class=n title="Final points position, for drivers running for points">Pos</th><th class=n>Starts</th><th class=n>Wins</th><th class=n>Poles</th><th class=n>T5</th><th class=n>T10</th><th class=n>Led</th><th class=n>Avg fin</th><th class=n>Pts</th><th class=n>Avg rating</th></tr></thead><tbody>${yrs}</tbody></table></div>
   ${(()=>{const xs=(d.exh||[]).map(ev=>{const x=(ev.res||[]).find(z=>z.d===dr.id);return x&&!ui.logCrown&&(!ui.logWins||x.f===1)?`<tr><td><a href="#" data-act="exrace" data-id="${ev.id}" data-from="${dr.id}">${esc(ev.name)||"Event"}</a></td><td>${esc(ev.kind||"")}</td><td class="n">${x.s||"–"}</td><td class="n"><b>${x.f}</b></td><td class="n">${x.l||""}</td><td>${esc(x.x||"")}</td></tr>`:""}).join("");return xs?`<h3 style="margin-top:16px">${d.year} exhibitions</h3><div class="tw"><table><thead><tr><th>Event</th><th>Type</th><th class=n>Start</th><th class=n>Fin</th><th class=n>Led</th><th>Status</th></tr></thead><tbody>${xs}</tbody></table></div>`:""})()}
   <div class="row" style="margin-top:16px"><h3>${yf==="all"?"Race log":yf+" race log"}</h3><span class="sp"></span>${logSeg()}</div>${log?`<div class="tw"><table><thead><tr>${lyh}<th class=n>#</th><th>Race</th><th>Track</th><th class=n>Car</th><th>Team</th><th class=n>Start</th><th class=n>Fin</th><th class=n>Led</th><th>Status</th><th class=n title="Gap to the race leader">Interval</th><th class=n>Pts</th></tr></thead><tbody>${log}</tbody></table></div>`:'<p class="muted">'+(ui.logWins?"No wins for this selection.":"No results yet for this selection.")+'</p>'}</div></div>`;
@@ -2988,7 +3189,7 @@ function renderModal(){_tc=null;withHidden(renderModal0)}
 function renderModal0(){
   const el=$("#modal");
   if(!ui.modal){el.innerHTML="";return}
-  el.innerHTML=ui.modal.type==="nats"?modalNats():ui.modal.type==="tnats"?modalTeamNats():ui.modal.type==="homes"?modalHomes():ui.modal.type==="photos"?modalPhotos():ui.modal.type==="tkimp"?modalTkImp():ui.modal.type==="simseason"?modalSimSeason():ui.modal.type==="help"?modalHelp():ui.modal.type==="numprof"?modalNum():ui.modal.type==="bulk"?modalBulk():ui.modal.type==="rbulk"?modalRBulk():ui.modal.type==="lineup"?modalLineup():ui.modal.type==="dlu"?modalDlu():ui.modal.type==="ages"?modalAges():ui.modal.type==="tmr"?modalTeamRatings():ui.modal.type==="bld"?modalBuild():ui.modal.type==="merge"?modalMerge():ui.modal.type==="saves"?modalSaves():ui.modal.type==="sugg"?modalSugg():ui.modal.type==="race"?modalRace():ui.modal.type==="team"?modalTeam():ui.modal.type==="country"?modalCountry():ui.modal.type==="points"?modalPoints():ui.modal.type==="rlook"?modalRLook():ui.modal.type==="gen"?modalGen():ui.modal.type==="track"?modalTrack():ui.modal.type==="gfx"?modalGfx():modalDriver();
+  el.innerHTML=ui.modal.type==="nats"?modalNats():ui.modal.type==="tnats"?modalTeamNats():ui.modal.type==="homes"?modalHomes():ui.modal.type==="photos"?modalPhotos():ui.modal.type==="tkimp"?modalTkImp():ui.modal.type==="simseason"?modalSimSeason():ui.modal.type==="help"?modalHelp():ui.modal.type==="numprof"?modalNum():ui.modal.type==="bulk"?modalBulk():ui.modal.type==="rbulk"?modalRBulk():ui.modal.type==="lineup"?modalLineup():ui.modal.type==="dlu"?modalDlu():ui.modal.type==="ages"?modalAges():ui.modal.type==="tmr"?modalTeamRatings():ui.modal.type==="bld"?modalBuild():ui.modal.type==="merge"?modalMerge():ui.modal.type==="saves"?modalSaves():ui.modal.type==="sugg"?modalSugg():ui.modal.type==="race"?modalRace():ui.modal.type==="team"?modalTeam():ui.modal.type==="country"?modalCountry():ui.modal.type==="points"?modalPoints():ui.modal.type==="rlook"?modalRLook():ui.modal.type==="gen"?modalGen():ui.modal.type==="track"?modalTrack():ui.modal.type==="gfx"?modalGfx():ui.modal.type==="pickdrv"?modalPickDrv():ui.modal.type==="paysal"?modalPaySal():modalDriver();
   if(ui.modal.type==="gfx")gfxDraw();
 }
 function openRace(id,exh){
@@ -3370,7 +3571,8 @@ const ACT={
   bkApply:()=>{const d=cur(),m=ui.modal;let n=0;const cl=v=>Math.max(0,Math.min(100,Math.round(v)));
     d.drivers.forEach(x=>{if(!m.sel[x.id])return;let ch=false;x.r=x.r||{};
       RALL(d).forEach(([k])=>{if(!m.keys[k])return;const v=rg(x,k);
-        if(m.op==="set"){x.r[k]={a:cl(Math.min(m.a,m.b)),b:cl(Math.max(m.a,m.b))};ch=true}
+        if(m.op==="rand"){if(m.rblank&&v)return;const lo=cl(Math.min(m.a,m.b)),hi=cl(Math.max(m.a,m.b)),rv=()=>lo+Math.floor(Math.random()*(hi-lo+1));let a=rv(),b=a;if(!rSingle(d)){b=rv();if(a>b)[a,b]=[b,a]}x.r[k]={a,b};ch=true}
+        else if(m.op==="set"){x.r[k]={a:cl(Math.min(m.a,m.b)),b:cl(Math.max(m.a,m.b))};ch=true}
         else if(v){const f=m.op==="add"?(t=>t+m.a):(t=>t*m.a/100);let a=cl(f(v.a)),b=cl(f(v.b));if(a>b)[a,b]=[b,a];x.r[k]={a,b};ch=true}});
       if(ch)n++});
     touch(docId(d.series,d.year));ui.modal=null;renderModal();toast(n+" driver"+(n===1?"":"s")+" updated")},
@@ -3422,6 +3624,18 @@ const ACT={
     const rc=m.race&&d.races.find(r=>r.id===m.race);if(rc){rc.qual=q(sp.rows);rc.qsrc="lineup"}
     touch(docId(d.series,d.year));ui.modal=null;ui.view="exhib";renderModal();
     toast("Created "+(m.n1||"Duel 1")+" and "+(m.n2||"Duel 2")+(rc?" and saved qualifying to "+(rc.name||"the race"):"")+(added?", "+added+" driver"+(added===1?"":"s")+" added to the roster":""))},
+  rosAdd:()=>{const i=$("#rosAdd"),v=i?i.value:"";if(!v.trim()){toast("Type a driver name first");return "nr"}rosAddNames(cur(),[v],true);ui.filter=""},
+  pickDrv:()=>{ui.modal={type:"pickdrv",q:"",sel:{},copy:true};renderModal();return "nr"},
+  pkAll:()=>{const m=ui.modal,q=(m.q||"").trim().toLowerCase();rosPeople(cur()).filter(e=>!q||(e.name+" "+(e.x.team||"")+" "+(e.x.num||"")).toLowerCase().includes(q)).forEach(e=>m.sel[e.k]=true);renderModal();return "nr"},
+  pkNone:()=>{ui.modal.sel={};renderModal();return "nr"},
+  pkAdd:()=>{const m=ui.modal,d=cur(),by=new Map(rosPeople(d).map(e=>[e.k,e.name])),names=Object.keys(m.sel).map(k=>by.get(k)).filter(Boolean);ui.modal=null;renderModal();rosAddNames(d,names,m.copy);ui.filter=""},
+  sortPay:b=>{const c=b.dataset.v;if((ui.paySort||"sal")===c)ui.payDir=-(ui.payDir||-1);else{ui.paySort=c;ui.payDir=(c==="sal"||c==="cEnd")?-1:1}},
+  payExt:b=>{const d=cur(),x=drvOf(d,b.dataset.id),n=+b.dataset.n,r=num(ui.payRaise||0);if(!x)return "nr";const base=hasEnd(x)&&+x.cEnd>=d.year?+x.cEnd:d.year-1;x.cEnd=base+n;if(hasSal(x)&&r)x.sal=Math.round(+x.sal*(1+r/100)/1000)*1000;touch(docId(d.series,d.year));toast(x.name+" signed through "+x.cEnd+(hasSal(x)?" at "+money(x.sal):""))},
+  paySal:()=>{ui.modal={type:"paysal",min:500000,max:12000000,len:1,len2:4,blank:true};renderModal();return "nr"},
+  psApply:()=>{const m=ui.modal,d=cur(),mn=parseMoney(m.min),mx=parseMoney(m.max);if(isNaN(mn)||isNaN(mx)||mn===""||mx===""||mx<mn){toast("Enter a lowest and highest salary, with the highest at least the lowest");return "nr"}
+    const L=d.drivers.filter(x=>!m.blank||!hasSal(x)),all=d.drivers.map(x=>avgRate(x,"d")).filter(v=>v!=null),lo=all.length?Math.min(...all):0,hi=all.length?Math.max(...all):0;const cl=v=>Math.max(1,Math.min(10,Math.round(num(v)||1))),l1=cl(m.len),l2=cl(m.len2),lLo=Math.min(l1,l2),lHi=Math.max(l1,l2);
+    L.forEach(x=>{const r=avgRate(x,"d"),t=hi>lo&&r!=null?(r-lo)/(hi-lo):.5;x.sal=Math.round((mn+(mx-mn)*Math.pow(t,1.6))/5000)*5000;x.cEnd=d.year+lLo+Math.floor(Math.random()*(lHi-lLo+1))-1});
+    touch(docId(d.series,d.year));ui.modal=null;renderModal();toast("Set "+L.length+" salar"+(L.length===1?"y":"ies"))},
   adddrv:()=>{const d=cur();d.drivers.push(mkDriver());ui.filter="";touch(docId(d.series,d.year))},
   deldrv:b=>{const d=cur();d.drivers=d.drivers.filter(x=>x.id!==b.dataset.id);touch(docId(d.series,d.year))},
   sortDrv:()=>{const d=cur();d.drivers.sort((a,b)=>num(a.num)-num(b.num)||a.name.localeCompare(b.name));touch(docId(d.series,d.year))},
@@ -3572,6 +3786,11 @@ const ACT={
   drvAt:b=>{ui.series=b.dataset.s;if(b.dataset.y)ui.year=+b.dataset.y;ui.modal={type:"driver",id:b.dataset.id};renderModal()},
   serAt:b=>{ui.series=b.dataset.s;if(b.dataset.y)ui.year=+b.dataset.y;ui.view="roster";ui.filter=""},
   drvFilter:b=>{ui.drvFilter=b.dataset.v},
+  drvMgr:()=>{ui.drvMgr=!ui.drvMgr},
+  mgAdd:()=>{mgAddDriver();return "nr"},
+  mgAddRand:()=>{mgAddRandom();return "nr"},
+  mgDice:b=>{const tr=b.closest("tr"),q=k=>((tr.querySelector('[data-mg="'+k+'"]')||{}).value||"").trim();mgRandOne({name:tr.dataset.n,year:+tr.dataset.y,status:tr.dataset.st,nat:natNorm(q("nat")),home:q("home"),age:q("age")},b.dataset.f,false)},
+  mgRand:b=>{const f=b.dataset.f,blank=ui.mgBlank!==false&&f!=="name";let n=0;DRVL.slice().forEach(e=>{n+=mgRandOne(Object.assign({},e),f,blank)});toast(n?"Randomized "+n+" driver"+(n===1?"":"s"):"Nothing to change"+(blank?" (everything shown already has a value)":""))},
   sortRos:b=>{const c=b.dataset.v;if(ui.rosSort===c)ui.rosDir*=-1;else{ui.rosSort=c;ui.rosDir=(c==="pf"||c==="rookie"||c==="charter")?-1:1}},
   clearRoster:()=>{const d=cur();d.drivers=[];d.races.forEach(r=>{r.res=[];r.done=false;r.cautions="";r.lc=""});(d.exh||[]).forEach(r=>{r.res=[];r.done=false});ui.filter="";touch(docId(d.series,d.year));toast("Roster cleared")},
   race:b=>{if(b.dataset.s&&docs[docId(b.dataset.s,+b.dataset.y)]&&(b.dataset.s!==ui.series||+b.dataset.y!==ui.year)){ui.series=b.dataset.s;ui.year=+b.dataset.y;render()}openRace(b.dataset.id);if(ui.modal){if(b.dataset.from)ui.modal.back={type:"driver",id:b.dataset.from};else if(b.dataset.fromteam)ui.modal.back={type:"team",team:b.dataset.fromteam}}return "nr"},
@@ -3724,9 +3943,12 @@ document.addEventListener("click",e=>{
   if(r!=="nr")render();
 });
 $("#modal").addEventListener("click",e=>{if(e.target.id==="modal"){ui.modal=null;renderModal()}});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&ui.modal){ui.modal=null;renderModal()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&ui.modal){ui.modal=null;renderModal()}
+  if(e.key==="Enter"&&e.target&&/^mgNew(Name|Nat|Age|Home)$/.test(e.target.id)){e.preventDefault();mgAddDriver();return}
+  if(e.key==="Enter"&&e.target&&e.target.id==="rosAdd"){e.preventDefault();const d=cur(),v=e.target.value;if(!v.trim())return;rosAddNames(d,[v],true);ui.filter="";render()}});
 document.addEventListener("input",e=>{
   const t=e.target;
+  if(t.id==="pkq"&&ui.modal&&ui.modal.type==="pickdrv"){ui.modal.q=t.value;const pos=t.selectionStart;renderModal();const n=$("#pkq");if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}return}
   if(t.id==="filter"){ui.filter=t.value;clearTimeout(render.t);render.t=setTimeout(render,180)}
   if(t.id&&t.id.startsWith("col_")){const k=t.id.slice(4),st=document.documentElement.style;st.setProperty("--"+k,t.value);st.setProperty("--on-"+k,lum(t.value)>0.4?"#111111":"#ffffff")}
   if(t.dataset.q&&ui.modal&&ui.modal.qrows){const r=ui.modal.qrows[+t.dataset.i],k=t.dataset.q;if(r)r[k]=k==="p"?(t.value===""?"":num(t.value)):t.value;return}
@@ -3785,7 +4007,8 @@ document.addEventListener("change",e=>{
     if(t.dataset.bk){mo.sel[t.dataset.bk]=t.checked;setTimeout(renderModal,0);return}
     if(t.dataset.bkr){mo.keys[t.dataset.bkr]=t.checked;setTimeout(renderModal,0);return}
     if(t.dataset.bkteam!==undefined){if(t.value){mo.sel={};cur().drivers.forEach(x=>{if(teamName(x)===t.value)mo.sel[x.id]=true})}setTimeout(renderModal,0);return}
-    if(t.dataset.bkp){const k=t.dataset.bkp;if(k==="op"){mo.op=t.value;mo.a=t.value==="scale"?100:t.value==="add"?0:50;mo.b=100}else mo[k]=num(t.value);setTimeout(renderModal,0);return}}
+    if(t.dataset.bkblank){mo.rblank=t.checked;return}
+    if(t.dataset.bkp){const k=t.dataset.bkp;if(k==="op"){mo.op=t.value;mo.a=t.value==="scale"?100:t.value==="add"?0:t.value==="rand"?40:50;mo.b=t.value==="rand"?90:100}else mo[k]=num(t.value);setTimeout(renderModal,0);return}}
   if(t.dataset.svname){const sv=saves.find(x=>x.id===t.dataset.svname);if(sv){sv.name=t.value.trim()||sv.name;writeSaves();const bt=document.getElementById("savesBtn");if(bt)bt.textContent=slotName()+" ▾"}return}
   if(ui.modal&&ui.modal.type==="sugg"){const mo=ui.modal;
     if(t.dataset.sgsel){mo.off[t.dataset.sgsel]=!t.checked;t.closest("tr").classList.toggle("dim",!t.checked);return}
@@ -3835,6 +4058,12 @@ document.addEventListener("change",e=>{
   if(t.dataset.m){modalEdit(t,true);return}
   if(t.dataset.en&&ui.modal&&ui.modal.type==="race"){entryEdit(t);return}
   if(t.dataset.lkf&&ui.modal&&ui.modal.type&&ui.modal.status!=="running"){const f=ui.modal.flt=ui.modal.flt||{series:"all",st:"all",have:"all"};f[t.dataset.lkf]=t.value;setTimeout(renderModal,0);return}
+  if(t.dataset.pk&&ui.modal&&ui.modal.type==="pickdrv"){const m=ui.modal,k=t.dataset.pk;if(k==="copy")m.copy=t.checked;else if(t.checked)m.sel[k]=true;else delete m.sel[k];setTimeout(renderModal,0);return}
+  if(t.dataset.pay&&d){const k=t.dataset.pay;if(k==="raise"){ui.payRaise=t.value;setTimeout(render,0);return}const v=parseMoney(t.value);if(isNaN(v)){toast("Enter an amount like 2500000, 2.5m or 850k");t.value=moneyFull((payCfg(d))[k]);return}d.settings.pay=Object.assign(payCfg(d),{[k]:v});touch(docId(d.series,d.year));setTimeout(render,0);return}
+  if(t.dataset.ps&&ui.modal&&ui.modal.type==="paysal"){const m=ui.modal,k=t.dataset.ps;if(k==="blank"){m.blank=t.checked;setTimeout(renderModal,0)}else if(k==="len"||k==="len2")m[k]=t.value;else{m[k]=parseMoney(t.value);if(!isNaN(m[k]))t.value=moneyFull(m[k])}return}
+  if(t.dataset.mg){mgEdit(t);return}
+  if(t.dataset.mgblank){ui.mgBlank=t.checked;return}
+  if(t.dataset.mgfill){ui.mgFill=t.checked;return}
   const ed=t.dataset.ed;if(!ed||!d)return;
   const id=docId(d.series,d.year),k=t.dataset.k,val=t.type==="checkbox"?t.checked:t.value;
   if(ed==="exh"){const r=(d.exh||[]).find(x=>x.id===t.dataset.id);if(r)r[k]=val}
@@ -3850,10 +4079,13 @@ document.addEventListener("change",e=>{
       else{x.name=nv;let src=null;Object.keys(docs).forEach(did=>{const dd=docs[did];if(!dd||!dd.drivers)return;dd.drivers.forEach(z=>{if(z!==x&&String(z.name).trim().toLowerCase()===nv.toLowerCase()){const better=!src||(dd.year===d.year&&src.year!==d.year);if(better)src={z,year:dd.year}}})});
         let how="cleared";
         if(src){const z=src.z;if(z.nat)x.nat=z.nat;else delete x.nat;if(z.hometown)x.hometown=z.hometown;else delete x.hometown;
-          const ag=parseInt(z.age,10);x.age=isFinite(ag)&&String(z.age).trim()!==""?Math.max(0,ag+(d.year-src.year)):"";if(z.retired)x.retired=true;else delete x.retired;how="filled in from another entry for "+nv}
+          const ag=parseInt(z.age,10);x.age=isFinite(ag)&&String(z.age).trim()!==""?Math.max(0,ag+(d.year-src.year)):"";if(z.retired)x.retired=true;else delete x.retired;how="filled in from another entry for "+nv;
+          const rs=rosFind(d,nv);if(rs){const o=rs.x;["team","make","sponsor"].forEach(f=>{if(!String(x[f]||"").trim()&&o[f])x[f]=o[f]});if(!String(x.num||"").trim()&&String(o.num||"").trim()&&!d.drivers.some(q=>q!==x&&String(q.num).trim()===String(o.num).trim()))x.num=o.num;if(o.cls&&!x.cls)x.cls=o.cls;if(!Object.keys(x.r||{}).length&&o.r&&Object.keys(o.r).length)x.r=JSON.parse(JSON.stringify(o.r));how+=", with number, team and ratings"}}
         else{delete x.nat;delete x.hometown;x.age="";delete x.retired}
-        toast("New driver: nationality, hometown and age "+how+(src?"":". Use Lookup to fill them in")+".")}
+        toast("New driver: nationality, hometown and age "+how+(src?"":". Use Lookup to fill them in")+"."+(d.drivers.some(q=>q!==x&&phKey(q.name)===phKey(nv))?" Note: "+nv+" is already on this roster.":""))}
       touch(id);setTimeout(render,0);return}
+    else if(k==="sal"){const v=parseMoney(val);if(isNaN(v)){toast("Enter an amount like 2500000, 2.5m or 850k");t.value=moneyFull(x.sal);return}x.sal=v;t.value=moneyFull(v);touch(id);setTimeout(()=>{render();if(ui.modal)renderModal()},0);return}
+    else if(k==="cEnd"){const v=String(val).trim()===""?"":Math.round(num(val));x.cEnd=v;touch(id);setTimeout(()=>{render();if(ui.modal)renderModal()},0);return}
     else x[k]=val}}
   else if(ed==="rmode"){d.settings.rateMode=val==="single"?"single":"range";ui.rfmtOpen=true;touch(id);setTimeout(render,0);return}
   else if(ed==="roff"){const o=d.settings.rateOff=d.settings.rateOff||{};if(val)delete o[k];else o[k]=true;ui.rfmtOpen=true;touch(id);setTimeout(render,0);return}
