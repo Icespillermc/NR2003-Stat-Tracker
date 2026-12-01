@@ -1914,7 +1914,7 @@ function rosAddNames(d,names,copy){let nw=0,ex=0;const dup=[],clash=[];
     if(d.drivers.some(z=>phKey(z.name)===k)){dup.push(nm);return}
     const src=rosFind(d,nm);let x;
     if(src){const o=src.x;
-      if(copy){x=JSON.parse(JSON.stringify(o));x.id=uid();x.rookie=false;if(d.year>=src.dd.year)delete x.retired}
+      if(copy){x=JSON.parse(JSON.stringify(o));x.id=uid();x.rookie=false;if(d.year>=src.dd.year)delete x.retired;if(!(clsOn(d)&&clsNames(d).includes(x.cls)))delete x.cls}
       else{x=mkDriver();if(o.nat)x.nat=o.nat;if(o.hometown)x.hometown=o.hometown}
       x.name=o.name;const ag=parseInt(o.age,10),a=ag+(d.year-src.dd.year);x.age=String(o.age).trim()!==""&&isFinite(ag)&&a>=14&&a<=90?a:"";
       if(String(x.num||"").trim()!==""&&d.drivers.some(z=>String(z.num).trim()===String(x.num).trim())){clash.push(x.name);x.num=""}
@@ -1973,7 +1973,7 @@ function vPayroll(d){
   const car=new Map();Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers)return;const yr=new Map();dd.drivers.forEach(z=>{if(!conPaid(z,dd.year))return;const k=phKey(z.name),c=yr.get(k);if(!c||+z.sal>c.sal)yr.set(k,{name:z.name,sal:+z.sal})});yr.forEach((v,k)=>{let o=car.get(k);if(!o)car.set(k,o={name:v.name,t:0,n:0,mx:0});o.t+=v.sal;o.n++;o.mx=Math.max(o.mx,v.sal)})});
   const tops=[...car.values()].sort((a,b)=>b.t-a.t).slice(0,10);
   const hist=docsFor(ui.series).map(dd=>{const p=dd.drivers.filter(x=>conPaid(x,dd.year));if(!p.length)return "";const t=p.reduce((a,x)=>a+ +x.sal,0),b=p.slice().sort((a,c)=>c.sal-a.sal)[0];return `<tr><td>${dd.year}</td><td class="n">${new Set(p.map(x=>phKey(x.name))).size}</td><td class="n"><b>${money(t)}</b></td><td class="n">${money(t/p.length)}</td><td>${esc(b.name)} <span class="muted">${money(b.sal)}</span></td></tr>`}).join("");
-  return `<div class="row"><h2>${esc(d.name)} Contracts · ${y}</h2><span class="sp"></span><input type="text" id="filter" placeholder="Filter by name, team, #" value="${esc(ui.filter)}" style="width:210px"><button class="btn" data-act="faOpen" title="Fill open cars with free agents">Free agency</button><button class="btn pri" data-act="paySal" title="Work out salaries from driver ratings">Auto-set salaries</button><button class="btn" data-act="conClearAll" data-v="expired" data-confirm="1" title="Remove the contracts that have already ended">Remove expired</button><button class="btn danger" data-act="conClearAll" data-v="all" data-confirm="1" title="Remove every salary and contract in this season">Remove all contracts</button></div>
+  return `<div class="row"><h2>${esc(d.name)} Contracts · ${y}</h2><span class="sp"></span><input type="text" id="filter" placeholder="Filter by name, team, #" value="${esc(ui.filter)}" style="width:210px"><button class="btn" data-act="faOpen" title="Fill open cars with free agents">Free agency</button><button class="btn pri" data-act="paySal" title="Work out salaries from driver ratings">Auto-set salaries</button><button class="btn" data-act="conClearAll" data-v="expired" data-confirm="1" title="Take drivers with expired contracts off the roster and leave their cars open">Remove expired</button><button class="btn danger" data-act="conClearAll" data-v="all" data-confirm="1" title="Remove every salary and contract in this season">Remove all contracts</button></div>
     <div class="tiles"><div><b>${money(total)}</b><small>Total payroll</small></div><div><b>${new Set(paid.map(x=>phKey(x.name))).size}</b><small>Drivers paid</small></div><div><b>${paid.length?money(total/paid.length):"–"}</b><small>Average salary</small></div><div><b>${top?money(top.sal):"–"}</b><small>${top?esc(top.name):"Top salary"}</small></div><div><b>${cnt.expiring}</b><small>Expiring this year</small></div><div><b>${cnt.expired}</b><small>Expired, unsigned</small></div></div>
     <div class="card" style="padding:12px"><div class="row" style="gap:14px;flex-wrap:wrap"><label class="fld">Team salary cap<input type="text" class="w-l" data-pay="cap" value="${moneyFull(cfg.cap)}" placeholder="No cap"></label><label class="fld">Minimum payroll<input type="text" class="w-l" data-pay="floor" value="${moneyFull(cfg.floor)}" placeholder="No minimum"></label><label class="fld">Raise when re-signing (%)<input type="number" class="w-s" data-pay="raise" step="1" value="${esc(ui.payRaise||"")}" placeholder="0"></label>
       <span class="small muted" style="flex:1;min-width:240px">Enter amounts like 2500000, 2.5m or 850k. A driver counts toward payroll while their contract runs, including the last year. Expired contracts don't count until re-signed with the +1, +2 or +3 year buttons.</span></div></div>
@@ -1986,30 +1986,43 @@ function vPayroll(d){
 /* ---- free agency ---- */
 const faDKeys=d=>RALL(d).filter(z=>z[2]==="d").map(z=>z[0]);
 const faBlank=x=>!String(x.name||"").trim();
-function faPool(d,prev){const dk=faDKeys(d),have=new Set(d.drivers.filter(x=>!faBlank(x)).map(x=>phKey(x.name))),out=[],seen=new Set();
-  const snap=(x,from,last,age,why)=>{const r={};if(x.r)dk.forEach(k=>{if(x.r[k])r[k]=JSON.parse(JSON.stringify(x.r[k]))});return {key:phKey(x.name),name:x.name,age:age,nat:x.nat||"",hometown:x.hometown||"",r,from,last:last||"",why,rt:avgRate({r},"d")}};
-  d.drivers.forEach(x=>{if(faBlank(x)||x.retired||conSt(x,d.year)!=="expired")return;const k=phKey(x.name);if(seen.has(k))return;seen.add(k);out.push(snap(x,x.id,x.team,x.age,"Contract expired"))});
-  if(prev){const pd=docsFor(d.series).filter(z=>z.year<d.year).pop();if(pd)pd.drivers.forEach(x=>{if(faBlank(x)||x.retired)return;const k=phKey(x.name);if(have.has(k)||seen.has(k))return;seen.add(k);const a=parseFloat(x.age);out.push(snap(x,null,x.team,isNaN(a)?"":a+(d.year-pd.year),"Not on this roster"))})}
-  return out.sort((a,b)=>(b.rt==null?-1:b.rt)-(a.rt==null?-1:a.rt)||a.name.localeCompare(b.name))}
+function faVacate(d,o){faKeep(d,o);const dk=faDKeys(d);["name","age","nat","hometown","sal","cEnd"].forEach(k=>o[k]="");if(d.settings&&d.settings.drvNum)o.num="";o.rookie=false;o.retired=false;if(o.r)dk.forEach(k=>{delete o.r[k]})}
+let faLog=null;
+function faKeep(doc,x){if(!doc||!x||faBlank(x)||x.retired)return;const dk=RALL(doc).filter(z=>z[2]==="d").map(z=>z[0]),r={};if(x.r)dk.forEach(k=>{if(x.r[k])r[k]=JSON.parse(JSON.stringify(x.r[k]))});
+  const key=phKey(x.name);doc.freeAgents=(doc.freeAgents||[]).filter(e=>phKey(e.name)!==key);doc.freeAgents.push({name:x.name,age:x.age,nat:x.nat||"",hometown:x.hometown||"",num:x.num==null?"":x.num,team:x.team||"",r,yr:doc.year})}
+function faPool(d,prev,oth,ser){const dk=faDKeys(d),have=new Set(d.drivers.filter(x=>!faBlank(x)).map(x=>phKey(x.name))),out=[],seen=new Set();
+  const snap=(x,from,last,age,why,ser)=>{const r={};if(x.r)dk.forEach(k=>{if(x.r[k])r[k]=JSON.parse(JSON.stringify(x.r[k]))});return {ser,num:x.num==null?"":String(x.num),key:phKey(x.name),name:x.name,age:age,nat:x.nat||"",hometown:x.hometown||"",r,from,last:last||"",why,rt:avgRate({r},"d")}};
+const busy=new Set();Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers||dd.year!==d.year)return;dd.drivers.forEach(x=>{if(!faBlank(x)&&String(x.team||"").trim()&&!x.retired&&conSt(x,dd.year)!=="expired")busy.add(phKey(x.name))})});
+  const fas=(dd,why)=>(dd.freeAgents||[]).forEach(e=>{const k=phKey(e.name);if(!k||have.has(k)||seen.has(k)||busy.has(k))return;seen.add(k);const a=parseFloat(e.age);out.push(snap(e,null,e.team,isNaN(a)?"":a+(d.year-(e.yr||dd.year)),why,dd.series))});
+  d.drivers.forEach(x=>{if(faBlank(x)||x.retired||conSt(x,d.year)!=="expired")return;const k=phKey(x.name);if(seen.has(k))return;seen.add(k);out.push(snap(x,x.id,x.team,x.age,"Contract expired",d.series))});
+  fas(d,"Released");
+  if(prev){const pd=docsFor(d.series).filter(z=>z.year<d.year).pop();if(pd)pd.drivers.forEach(x=>{if(faBlank(x)||x.retired)return;const k=phKey(x.name);if(have.has(k)||seen.has(k))return;seen.add(k);const a=parseFloat(x.age);out.push(snap(x,null,x.team,isNaN(a)?"":a+(d.year-pd.year),"Not on this roster",d.series))})}
+  let skipped=0;const skp=new Set();if(oth){
+    const best=new Map();Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers||dd.series===d.series||dd.year>d.year)return;const o=best.get(dd.series);if(!o||dd.year>o.year)best.set(dd.series,dd)});
+    best.forEach(dd=>{fas(dd,"Released from "+dd.name);if(dd.year===d.year){const pv=docsFor(dd.series).filter(z=>z.year<dd.year).pop();if(pv)pv.drivers.forEach(x=>{if(faBlank(x)||x.retired)return;const k=phKey(x.name);if(have.has(k)||seen.has(k)||busy.has(k))return;if(dd.drivers.some(z=>phKey(z.name)===k))return;seen.add(k);const a=parseFloat(x.age);out.push(snap(x,null,x.team,isNaN(a)?"":a+(d.year-pv.year),"Left "+dd.name,dd.series))})}});best.forEach(dd=>dd.drivers.forEach(x=>{if(faBlank(x)||x.retired)return;const k=phKey(x.name);if(have.has(k)||seen.has(k))return;if(busy.has(k)){if(!skp.has(k)){skp.add(k);skipped++}return}seen.add(k);const a=parseFloat(x.age);out.push(snap(x,null,x.team,isNaN(a)?"":a+(d.year-dd.year),"From "+dd.name+" ("+dd.year+")",dd.series))}))}
+  const res=out.filter(f=>!ser||ser==="all"||f.ser===ser).sort((a,b)=>(b.rt==null?-1:b.rt)-(a.rt==null?-1:a.rt)||a.name.localeCompare(b.name));res.skipped=skipped;return res}
 function faScale(d){const sal=d.drivers.filter(hasSal).map(x=>+x.sal),rts=d.drivers.filter(x=>!faBlank(x)).map(x=>avgRate(x,"d")).filter(v=>v!=null);
   return {mn:sal.length?Math.min(...sal):500000,mx:sal.length?Math.max(...sal):8000000,lo:rts.length?Math.min(...rts):0,hi:rts.length?Math.max(...rts):0}}
 function faDeal(f,sc){const t=sc.hi>sc.lo&&f.rt!=null?Math.max(0,Math.min(1,(f.rt-sc.lo)/(sc.hi-sc.lo))):.5,a=parseFloat(f.age),am=isNaN(a)?1:a<=21?.8:a<=24?.9:a<=27?1:a<=34?1.07:a<=37?1:a<=40?.92:.82;
   const sal=Math.max(sc.mn,Math.min(sc.mx,(sc.mn+(sc.mx-sc.mn)*Math.pow(t,1.6))*am)),mxL=a>=38?2:a>=35?3:4;return {sal:Math.round(sal/5000)*5000,yrs:1+Math.floor(Math.random()*mxL)}}
 function faSign(d,slot,f,sc,capOk){const dk=faDKeys(d),dl=faDeal(f,sc);let sal=dl.sal;const capV=+payCfg(d).cap;
   if(capV>0&&slot.team){const k=teamKey(slot),pay=d.drivers.filter(x=>x!==slot&&String(x.team||"").trim()&&teamKey(x)===k&&conPaid(x,d.year)).reduce((a,x)=>a+ +x.sal,0),room=capV-pay;if(sal>room){if(capOk&&room<sc.mn)return false;if(capOk)sal=Math.floor(room/5000)*5000}}
-  if(f.from&&f.from!==slot.id){const o=drvOf(d,f.from);if(o){["name","age","nat","hometown","sal","cEnd"].forEach(k=>o[k]="");o.rookie=false;if(o.r)dk.forEach(k=>{delete o.r[k]})}}
-  slot.name=f.name;slot.age=f.age;slot.nat=f.nat;slot.hometown=f.hometown;slot.retired=false;slot.rookie=false;slot.r=slot.r||{};dk.forEach(k=>{delete slot.r[k];if(f.r[k])slot.r[k]=JSON.parse(JSON.stringify(f.r[k]))});
-  slot.sal=sal;slot.cEnd=d.year+dl.yrs-1;return true}
-function modalFA(){const m=ui.modal,d=cur(),pool=faPool(d,m.prev),open=d.drivers.filter(x=>faBlank(x)&&!x.retired).sort((a,b)=>num(a.num)-num(b.num));
+  Object.values(docs).forEach(dd=>{if(dd&&dd.freeAgents&&dd.freeAgents.some(e=>phKey(e.name)===f.key)){dd.freeAgents=dd.freeAgents.filter(e=>phKey(e.name)!==f.key);touch(docId(dd.series,dd.year))}});let vac="";if(f.from&&f.from!==slot.id){const o=drvOf(d,f.from);if(o){vac=(o.team||"")+(o.num!==""&&o.num!=null?" #"+o.num:"");faVacate(d,o);d.freeAgents=(d.freeAgents||[]).filter(e=>phKey(e.name)!==f.key)}}
+  if(d.settings&&d.settings.drvNum&&String(f.num||"").trim()&&!d.drivers.some(z=>z!==slot&&String(z.num).trim()===String(f.num).trim()))slot.num=f.num;slot.name=f.name;slot.age=f.age;slot.nat=f.nat;slot.hometown=f.hometown;slot.retired=false;slot.rookie=false;slot.r=slot.r||{};dk.forEach(k=>{delete slot.r[k];if(f.r[k])slot.r[k]=JSON.parse(JSON.stringify(f.r[k]))});
+  slot.sal=sal;slot.cEnd=d.year+dl.yrs-1;if(faLog)faLog.push({name:f.name,last:f.last,ser:f.ser,to:(slot.team||"No team")+(slot.num!==""&&slot.num!=null?" #"+slot.num:""),sal,cEnd:slot.cEnd,vac});return true}
+function modalFA(){const m=ui.modal,d=cur(),pool=faPool(d,m.prev,m.other,m.ser),open=d.drivers.filter(x=>faBlank(x)&&!x.retired).sort((a,b)=>num(a.num)-num(b.num));
   const opts=pool.map(f=>`<option value="${esc(f.key)}">${esc(f.name)}${f.rt!=null?" ("+fmt(f.rt,0)+")":""}</option>`).join("");
   return `<div class="dlg" role="dialog" aria-label="Free agency" data-s="${ui.series}" style="max-width:760px"><header><h3>Free agency · ${d.year}</h3><span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>
   <div class="body" style="display:flex;flex-direction:column;gap:12px">
     <div class="help">Free agents are drivers whose contracts have expired plus (optionally) drivers from last season who are not on this roster. Pick a driver for an open car yourself, or run silly season to let teams sign the best available. Signing sets a salary from the driver's ratings and a random contract length, and keeps the car, team and number.</div>
     <label class="row" style="gap:6px"><input type="checkbox" class="chk" data-fa="prev" ${m.prev?"checked":""}> <span class="small">Include drivers from last season who are not on this roster</span></label>
+    <label class="row" style="gap:6px"><input type="checkbox" class="chk" data-fa="other" ${m.other?"checked":""}> <span class="small">Include drivers from other series who are not on a team in any series</span></label>${m.other&&pool.skipped?`<div class="small muted">${pool.skipped} driver${pool.skipped===1?" is":"s are"} left out because they are on a team in another series this season.</div>`:""}
+    <label class="fld" style="max-width:260px">Show free agents from<select data-fa="ser"><option value="all">All series</option>${[...new Map(Object.values(docs).filter(z=>z&&z.series).map(z=>[z.series,z.name])).entries()].map(([k,n])=>`<option value="${esc(k)}" ${m.ser===k?"selected":""}>${esc(n)}</option>`).join("")}</select></label>
     <h3 style="margin:4px 0">Open cars (${open.length})</h3>
     ${open.length?`<div class="tw"><table><thead><tr><th>#</th><th>Team</th><th>Sign a free agent</th></tr></thead><tbody>${open.map(x=>`<tr><td><span class="car">${esc(x.num)}</span></td><td>${x.team?esc(x.team):'<span class="muted">–</span>'}</td><td><select data-fasign="${x.id}" aria-label="Sign a driver for car ${esc(x.num)}"><option value="">Choose…</option>${opts}</select></td></tr>`).join("")}</tbody></table></div>`:'<div class="empty">No open cars. Release drivers when starting a new season, or clear a driver\'s name on the Roster, to open cars.</div>'}
     <h3 style="margin:4px 0">Free agents (${pool.length})</h3>
-    ${pool.length?`<div class="tw"><table><thead><tr><th>Driver</th><th class="n">Age</th><th class="n">Rating</th><th>Last team</th><th>Why</th></tr></thead><tbody>${pool.map(f=>`<tr><td class="name">${esc(f.name)}</td><td class="n">${f.age===""?"–":esc(f.age)}</td><td class="n">${f.rt==null?"–":fmt(f.rt,0)}</td><td>${esc(f.last)||"–"}</td><td>${f.why}</td></tr>`).join("")}</tbody></table></div>`:'<div class="empty">No free agents right now.</div>'}
+    ${pool.length?`<div class="tw"><table><thead><tr><th>Driver</th><th class="n">Age</th><th class="n">Rating</th><th>Last team</th><th>Series</th><th>Why</th></tr></thead><tbody>${pool.map(f=>`<tr><td class="name">${esc(f.name)}</td><td class="n">${f.age===""?"–":esc(f.age)}</td><td class="n">${f.rt==null?"–":fmt(f.rt,0)}</td><td>${esc(f.last)||"–"}</td><td>${esc(((Object.values(docs).find(z=>z&&z.series===f.ser))||{}).name||"")}</td><td>${esc(f.why)}</td></tr>`).join("")}</tbody></table></div>`:'<div class="empty">No free agents right now.</div>'}
+    ${(m.log&&m.log.length)?`<h3 style="margin:4px 0">Changes (${m.log.length})</h3><div class="tw"><table><thead><tr><th>Driver</th><th>From</th><th>Signed with</th><th class="n">Salary</th><th class="n">Through</th><th>Note</th></tr></thead><tbody>${m.log.map(l=>`<tr><td class="name">${esc(l.name)}</td><td>${esc(l.last)||"–"}</td><td>${esc(l.to)}</td><td class="n">${money(l.sal)}</td><td class="n">${l.cEnd}</td><td>${l.vac?"Left "+esc(l.vac)+" open":""}</td></tr>`).join("")}</tbody></table></div>`:""}
   </div>
   <footer><span class="sp"></span><button class="btn pri" data-act="faRun" ${open.length&&pool.length?"":"disabled"}>Run silly season</button></footer></div>`}
 function modalPaySal(){
@@ -2632,6 +2645,12 @@ function vSetup(d){
       <div class="small muted">Used when simulating. 100 is the fastest class. A class at 92 laps about 8% slower, so it qualifies behind the faster classes and gets lapped by them in a race (about 16 laps down in a 200 lap race).</div>`:""}
       <label class="row" style="gap:8px"><input type="checkbox" class="chk" data-ed="clsflag" data-k="clsPts" ${s.clsPts!==false?"checked":""}> <span>Count finishing and qualifying positions within each class</span></label>
       <div class="small muted">Give each driver a class on the Drivers tab. Standings, stats and the points tables then work within each class, so the best finisher in every class counts as 1st (wins, top 5s, points, poles). Standings and Stats get a class picker, and "All classes" lists everyone together. Race results stay in overall finishing order. Turn the second option off to keep overall positions but still filter by class.</div>`:""}</div>
+    <div class="sect"><h3 style="font-size:17px">Car numbers</h3>
+      <label class="row" style="gap:8px"><input type="checkbox" class="chk" data-ed="clsflag" data-k="drvNum" ${s.drvNum?"checked":""}> <span>Numbers belong to drivers, not cars or teams (like Formula 1)</span></label>
+      <div class="small muted">A driver keeps his number when he changes teams. In free agency a signed driver brings his number with him (if nobody else on the roster has it), and a car left open by a released or departing driver has no number until someone takes it.</div></div>
+    <div class="sect"><h3 style="font-size:17px">Car ratings in simulations</h3>
+      <label class="fld" style="max-width:260px">Importance of car ratings (%)<input type="number" min="0" max="300" step="5" data-ed="set" data-k="carW" value="${s.carW===undefined?100:esc(s.carW)}"></label>
+      <div class="small muted">How much the aero, chassis, engine and reliability ratings matter when simulating this series. 100 is the normal weight. Lower it for series where the cars are close to equal (0 makes every car the same). Raise it for series where equipment decides the race.</div></div>
     <div class="sect"><h3 style="font-size:17px">Stages</h3>
       <label class="row" style="gap:8px"><input type="checkbox" class="chk" data-ed="stg" data-k="on" ${stg(d).on?"checked":""}> <span>Score stage racing</span></label>
       ${stg(d).on?`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:10px"><div class="row"><label class="fld">Stages per race<input type="number" min="1" max="8" data-ed="stg" data-k="count" value="${stg(d).count}"></label><label class="fld">Playoff pts per stage win<input type="number" min="0" data-ed="stg" data-k="pp" value="${(d.settings.stages||{}).pp||0}"></label><div><b>Stage points</b><div class="small muted">${esc(tableSummary(stg(d).pts))}</div></div></div><button class="btn" data-act="ptsEdit" data-k="stagePts">Choose positions and points…</button></div>
@@ -3052,6 +3071,7 @@ function trackLap(d,r){
 const SIM_FAIL=["Crash","Engine","Transmission","Suspension","Overheating","Brakes","Electrical","Handling"];
 const simG=()=>{let u=0;while(!u)u=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*Math.random())};
 const simR=(x,c)=>{if(rOff(c))return 50;const v=rg(x,c);return v?v.a+(v.b-v.a)*Math.random():50};
+const carW=d=>{const v=d&&d.settings&&d.settings.carW;return v===undefined||v===""||isNaN(+v)?1:Math.max(0,Math.min(300,+v))/100};
 const simMean=(x,cs)=>cs.reduce((a,c)=>a+simR(x,c),0)/cs.length;
 function simField(d,over,ent){
   const sh=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -3064,10 +3084,10 @@ function simTrack(r){const t=String((r&&r.type)||"").toLowerCase();return /super
 function simScores(d,r,field,mode){
   const tr=simTrack(r),V=Math.max(0,num(ui.sim.variance)),out=[];
   field.forEach(x=>{
-    const track=simMean(x,tr),car=simMean(x,["vae","vch","ven"]),agg0=simR(x,"agg"),con=rmean(x,"con")??50;
+    const cw=carW(d),track=simMean(x,tr),car=50+(simMean(x,["vae","vch","ven"])-50)*cw,agg0=simR(x,"agg"),con=rmean(x,"con")??50;
     const pace=mode==="qual"?.30*track+.30*simR(x,"qua")+.35*car+.05*agg0:.35*track+.15*simR(x,"fin")+.10*agg0+.30*car+.10*simMean(x,["pcc","pcs","pcg"]);
     const sd=(V/50)*10*(1.4-con/100),g=simG()*sd;
-    out.push({x,pace,s0:pace+g,score:pace+g-clsPenalty(d,x),rel:simMean(x,["vre"]),agg:agg0});
+    out.push({x,pace,s0:pace+g,score:pace+g-clsPenalty(d,x),rel:50+(simMean(x,["vre"])-50)*cw,agg:agg0});
   });
   return out;
 }
@@ -3741,16 +3761,16 @@ const ACT={
   sortPay:b=>{const c=b.dataset.v;if((ui.paySort||"sal")===c)ui.payDir=-(ui.payDir||-1);else{ui.paySort=c;ui.payDir=(c==="sal"||c==="cEnd")?-1:1}},
   payExt:b=>{const d=cur(),x=drvOf(d,b.dataset.id),n=+b.dataset.n,r=num(ui.payRaise||0);if(!x)return "nr";const base=hasEnd(x)&&+x.cEnd>=d.year?+x.cEnd:d.year-1;x.cEnd=base+n;if(hasSal(x)&&r)x.sal=Math.round(+x.sal*(1+r/100)/1000)*1000;touch(docId(d.series,d.year));toast(x.name+" signed through "+x.cEnd+(hasSal(x)?" at "+money(x.sal):""))},
   conClear:b=>{const d=cur(),x=drvOf(d,b.dataset.id);if(!x)return "nr";x.sal="";x.cEnd="";touch(docId(d.series,d.year));toast("Removed "+(x.name||"the driver")+"'s contract")},
-  conClearAll:b=>{const d=cur(),all=b.dataset.v==="all";let n=0;d.drivers.forEach(x=>{if(!(hasSal(x)||hasEnd(x)))return;if(all||conSt(x,d.year)==="expired"){x.sal="";x.cEnd="";n++}});touch(docId(d.series,d.year));toast(n?"Removed "+n+" contract"+(n===1?"":"s"):"No contracts to remove")},
+  conClearAll:b=>{const d=cur(),all=b.dataset.v==="all";let n=0;d.drivers.forEach(x=>{if(all){if(hasSal(x)||hasEnd(x)){x.sal="";x.cEnd="";n++}}else if(!faBlank(x)&&conSt(x,d.year)==="expired"){faVacate(d,x);n++}});touch(docId(d.series,d.year));toast(all?(n?"Removed "+n+" contract"+(n===1?"":"s"):"No contracts to remove"):(n?"Removed "+n+" expired driver"+(n===1?"":"s")+" from the roster. Their cars are open":"No expired contracts"))},
   payFold:b=>{ui.payHide=ui.payHide||{};ui.payHide[b.dataset.v]=!ui.payHide[b.dataset.v]},
-  faOpen:()=>{ui.modal={type:"fa",prev:true};renderModal();return "nr"},
-  faRun:()=>{const m=ui.modal,d=cur(),sc=faScale(d);let signed=0,guard=0,moves=0;
-    while(guard++<60){const pool=faPool(d,m.prev),open=d.drivers.filter(x=>faBlank(x)&&!x.retired);if(!open.length||!pool.length)break;
-      let did=false;open.sort(()=>Math.random()-.5).forEach(slot=>{const cur2=faPool(d,m.prev);if(!cur2.length||!faBlank(slot))return;
+  faOpen:()=>{ui.modal={type:"fa",prev:true,other:true};renderModal();return "nr"},
+  faRun:()=>{const m=ui.modal,d=cur(),sc=faScale(d);let signed=0,guard=0,moves=0;faLog=[];
+    while(guard++<60){const pool=faPool(d,m.prev,m.other,m.ser),open=d.drivers.filter(x=>faBlank(x)&&!x.retired);if(!open.length||!pool.length)break;
+      let did=false;open.sort(()=>Math.random()-.5).forEach(slot=>{const cur2=faPool(d,m.prev,m.other,m.ser);if(!cur2.length||!faBlank(slot))return;
         const ranked=cur2.map(f=>({f,v:(f.rt==null?50:f.rt)+(Math.random()*12-6)})).sort((a,b)=>b.v-a.v);
         for(const {f} of ranked){const had=f.from&&f.from!==slot.id;if(faSign(d,slot,f,sc,true)){signed++;if(had)moves++;did=true;break}}});
       if(!did)break}
-    touch(docId(d.series,d.year));renderModal();toast(signed?signed+" driver"+(signed===1?"":"s")+" signed"+(moves?" ("+moves+" moved teams)":""):"No signings. Teams may be at the salary cap")},
+    m.log=(m.log||[]).concat(faLog);faLog=null;touch(docId(d.series,d.year));render();renderModal();toast(signed?signed+" driver"+(signed===1?"":"s")+" signed"+(moves?" ("+moves+" moved teams)":""):"No signings. Teams may be at the salary cap")},
   paySal:()=>{ui.modal={type:"paysal",min:500000,max:12000000,len:1,len2:4,blank:true,age:true,stats:true,cap:+payCfg(cur()).cap>0};renderModal();return "nr"},
   psApply:()=>{const m=ui.modal,d=cur(),mn=parseMoney(m.min),mx=parseMoney(m.max);if(isNaN(mn)||isNaN(mx)||mn===""||mx===""||mx<mn){toast("Enter a lowest and highest salary, with the highest at least the lowest");return "nr"}
     const L=d.drivers.filter(x=>!m.blank||!hasSal(x)),all=d.drivers.map(x=>avgRate(x,"d")).filter(v=>v!=null),lo=all.length?Math.min(...all):0,hi=all.length?Math.max(...all):0;const cl=v=>Math.max(1,Math.min(10,Math.round(num(v)||1))),l1=cl(m.len),l2=cl(m.len2),lLo=Math.min(l1,l2),lHi=Math.max(l1,l2);
@@ -3769,7 +3789,7 @@ const ACT={
         let guard=0;while(g.ch.reduce((a,x)=>a+x.sal,0)>budget&&guard++<2000){const t=g.ch.slice().sort((a,b)=>b.sal-a.sal)[0];t.sal=Math.max(0,t.sal-5000)}})}
     touch(docId(d.series,d.year));ui.modal=null;renderModal();toast("Set "+L.length+" salar"+(L.length===1?"y":"ies")+(trimmed?". "+trimmed+" team"+(trimmed===1?"":"s")+" trimmed to fit the cap"+(tight?" ("+tight+" cannot fit even at the lowest salary)":""):""))},
   adddrv:()=>{const d=cur();d.drivers.push(mkDriver());ui.filter="";touch(docId(d.series,d.year))},
-  deldrv:b=>{const d=cur();d.drivers=d.drivers.filter(x=>x.id!==b.dataset.id);touch(docId(d.series,d.year))},
+  deldrv:b=>{const d=cur();faKeep(d,drvOf(d,b.dataset.id));d.drivers=d.drivers.filter(x=>x.id!==b.dataset.id);touch(docId(d.series,d.year))},
   sortDrv:()=>{const d=cur();d.drivers.sort((a,b)=>num(a.num)-num(b.num)||a.name.localeCompare(b.name));touch(docId(d.series,d.year))},
   nrPick:()=>{$("#nrFile").click();return "nr"},
   nrPickM:()=>{$("#nrFileM").click();return "nr"},
@@ -4046,9 +4066,9 @@ const ACT={
       if(src){nd.name=src.name;nd.settings=JSON.parse(JSON.stringify(src.settings));if(src.color)nd.color=src.color;
         if(cr&&src.teams)nd.teams=JSON.parse(JSON.stringify(src.teams));
         if(cs)nd.exh=(src.exh||[]).map(r=>({id:uid(),date:"",name:r.name,kind:r.kind,track:r.track,laps:r.laps,dur:r.dur||"",done:false,res:[]}));
-        if(cr){const cm=($("#cpCon")||{}).value||"keep",cy=Math.max(1,Math.min(10,Math.round(num(($("#cpConYrs")||{}).value)||2))),rz=num(ui.payRaise||0);
+        if(cr){nd.freeAgents=JSON.parse(JSON.stringify(src.freeAgents||[]));const cm=($("#cpCon")||{}).value||"keep",cy=Math.max(1,Math.min(10,Math.round(num(($("#cpConYrs")||{}).value)||2))),rz=num(ui.payRaise||0);
           nd.drivers=JSON.parse(JSON.stringify(src.drivers)).map(x=>{x.rookie=false;if(y<src.year)x.retired=false;if(x.age!==""&&x.age!=null&&!isNaN(x.age)){const a=+x.age+(y-src.year);x.age=a>=14&&a<=90?a:""}
-            if(y>src.year&&hasEnd(x)&&+x.cEnd<y){if(cm==="release"){vac++;const dkeys=RALL(src).filter(z=>z[2]==="d").map(z=>z[0]);x.name="";x.age="";x.nat="";x.hometown="";x.retired=false;x.rookie=false;x.sal="";x.cEnd="";if(x.r)dkeys.forEach(k=>{delete x.r[k]});return x}if(cm==="resign"){x.cEnd=y+cy-1;if(hasSal(x)&&rz)x.sal=Math.round(+x.sal*(1+rz/100)/1000)*1000}}return x})}
+            if(y>src.year&&hasEnd(x)&&+x.cEnd<y){if(cm==="release"){vac++;faKeep(nd,x);if(src.settings&&src.settings.drvNum)x.num="";const dkeys=RALL(src).filter(z=>z[2]==="d").map(z=>z[0]);x.name="";x.age="";x.nat="";x.hometown="";x.retired=false;x.rookie=false;x.sal="";x.cEnd="";if(x.r)dkeys.forEach(k=>{delete x.r[k]});return x}if(cm==="resign"){x.cEnd=y+cy-1;if(hasSal(x)&&rz)x.sal=Math.round(+x.sal*(1+rz/100)/1000)*1000}}return x})}
         if(cs)nd.races=src.races.map(r=>({id:uid(),date:"",name:r.name,track:r.track,type:r.type,len:r.len,laps:r.laps,dur:r.dur||"",done:false,res:[]}))}
       docs[docId(k,y)]=nd;touch(docId(k,y));
     });
@@ -4197,8 +4217,9 @@ document.addEventListener("change",e=>{
   if(t.dataset.lkf&&ui.modal&&ui.modal.type&&ui.modal.status!=="running"){const f=ui.modal.flt=ui.modal.flt||{series:"all",st:"all",have:"all"};f[t.dataset.lkf]=t.value;setTimeout(renderModal,0);return}
   if(t.dataset.pk&&ui.modal&&ui.modal.type==="pickdrv"){const m=ui.modal,k=t.dataset.pk;if(k==="copy")m.copy=t.checked;else if(t.checked)m.sel[k]=true;else delete m.sel[k];setTimeout(renderModal,0);return}
   if(t.dataset.pay&&d){const k=t.dataset.pay;if(k==="raise"){ui.payRaise=t.value;setTimeout(render,0);return}const v=parseMoney(t.value);if(isNaN(v)){toast("Enter an amount like 2500000, 2.5m or 850k");t.value=moneyFull((payCfg(d))[k]);return}d.settings.pay=Object.assign(payCfg(d),{[k]:v});touch(docId(d.series,d.year));setTimeout(render,0);return}
-  if(t.dataset.fa==="prev"&&ui.modal&&ui.modal.type==="fa"){ui.modal.prev=t.checked;setTimeout(renderModal,0);return}
-  if(t.dataset.fasign&&ui.modal&&ui.modal.type==="fa"&&d){const slot=drvOf(d,t.dataset.fasign),f=faPool(d,ui.modal.prev).find(z=>z.key===t.value);if(slot&&f){faSign(d,slot,f,faScale(d),false);touch(docId(d.series,d.year));toast("Signed "+f.name);setTimeout(()=>{render();renderModal()},0)}return}
+  if(t.dataset.fa==="ser"&&ui.modal&&ui.modal.type==="fa"){ui.modal.ser=t.value;if(t.value!=="all"&&t.value!==d.series)ui.modal.other=true;setTimeout(renderModal,0);return}
+  if((t.dataset.fa==="prev"||t.dataset.fa==="other")&&ui.modal&&ui.modal.type==="fa"){ui.modal[t.dataset.fa]=t.checked;setTimeout(renderModal,0);return}
+  if(t.dataset.fasign&&ui.modal&&ui.modal.type==="fa"&&d){const slot=drvOf(d,t.dataset.fasign),f=faPool(d,ui.modal.prev,ui.modal.other,ui.modal.ser).find(z=>z.key===t.value);if(slot&&f){const m=ui.modal;faLog=[];faSign(d,slot,f,faScale(d),false);m.log=(m.log||[]).concat(faLog);faLog=null;touch(docId(d.series,d.year));toast("Signed "+f.name);setTimeout(()=>{render();renderModal()},0)}return}
   if(t.dataset.ps&&ui.modal&&ui.modal.type==="paysal"){const m=ui.modal,k=t.dataset.ps;if(k==="age"||k==="stats"||k==="cap"){m[k]=t.checked;return}if(k==="blank"){m.blank=t.checked;setTimeout(renderModal,0)}else if(k==="len"||k==="len2")m[k]=t.value;else{m[k]=parseMoney(t.value);if(!isNaN(m[k]))t.value=moneyFull(m[k])}return}
   if(t.dataset.mg){mgEdit(t);return}
   if(t.dataset.mgblank){ui.mgBlank=t.checked;return}
@@ -4219,7 +4240,7 @@ document.addEventListener("change",e=>{
         let how="cleared";
         if(src){const z=src.z;if(z.nat)x.nat=z.nat;else delete x.nat;if(z.hometown)x.hometown=z.hometown;else delete x.hometown;
           const ag=parseInt(z.age,10);x.age=isFinite(ag)&&String(z.age).trim()!==""?Math.max(0,ag+(d.year-src.year)):"";if(z.retired)x.retired=true;else delete x.retired;how="filled in from another entry for "+nv;
-          const rs=rosFind(d,nv);if(rs){const o=rs.x;["team","make","sponsor"].forEach(f=>{if(!String(x[f]||"").trim()&&o[f])x[f]=o[f]});if(!String(x.num||"").trim()&&String(o.num||"").trim()&&!d.drivers.some(q=>q!==x&&String(q.num).trim()===String(o.num).trim()))x.num=o.num;if(o.cls&&!x.cls)x.cls=o.cls;if(!Object.keys(x.r||{}).length&&o.r&&Object.keys(o.r).length)x.r=JSON.parse(JSON.stringify(o.r));how+=", with number, team and ratings"}}
+          const rs=rosFind(d,nv);if(rs){const o=rs.x;["team","make","sponsor"].forEach(f=>{if(!String(x[f]||"").trim()&&o[f])x[f]=o[f]});if(!String(x.num||"").trim()&&String(o.num||"").trim()&&!d.drivers.some(q=>q!==x&&String(q.num).trim()===String(o.num).trim()))x.num=o.num;if(o.cls&&!x.cls&&clsOn(d)&&clsNames(d).includes(o.cls))x.cls=o.cls;if(!Object.keys(x.r||{}).length&&o.r&&Object.keys(o.r).length)x.r=JSON.parse(JSON.stringify(o.r));how+=", with number, team and ratings"}}
         else{delete x.nat;delete x.hometown;x.age="";delete x.retired}
         toast("New driver: nationality, hometown and age "+how+(src?"":". Use Lookup to fill them in")+"."+(d.drivers.some(q=>q!==x&&phKey(q.name)===phKey(nv))?" Note: "+nv+" is already on this roster.":""))}
       touch(id);setTimeout(render,0);return}
@@ -4241,7 +4262,7 @@ document.addEventListener("change",e=>{
   else if(ed==="po"){const po=PO(d);po[k]=t.type==="checkbox"?val:(k==="sizes"||k==="races"||k==="resets")?val:num(val)}
   else if(ed==="sercode"){const sk=t.dataset.sk;docsFor(sk).forEach(dd=>{dd.code=val.trim();touch(docId(dd.series,dd.year))});setTimeout(render,0);return}
   else if(ed==="doc"){d.name=val.trim()||d.name;touch(id);setTimeout(render,0);return}
-  else if(ed==="set"){d.settings[k]=num(val)}
+  else if(ed==="set"){d.settings[k]=k==="carW"&&String(val).trim()===""?"":num(val)}
   else if(ed==="setstr"){d.settings[k]=val}
   else if(ed==="tstd"){d.settings[k]=val;touch(id);setTimeout(render,0);return}
   else if(ed==="clsflag"){d.settings[k]=!!val;touch(id);setTimeout(render,0);return}
