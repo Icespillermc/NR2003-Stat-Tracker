@@ -461,7 +461,25 @@ const themeLabel=()=>({auto:"◐ Auto",light:"☀ Light",dark:"☾ Dark"})[theme
 function applyTheme(){const r=document.documentElement;if(themePref==="auto")r.removeAttribute("data-theme");else r.setAttribute("data-theme",themePref)}
 applyTheme();
 function setSave(t){saveState=t;const e=$("#saveState");if(e)e.textContent=t}
-function touch(id){_tc=null;pending.add(id);setSave("Saving…");clearTimeout(flushTimer);flushTimer=setTimeout(flush,500)}
+/* ---- undo / redo: whole-season snapshots of whatever a change touched ---- */
+const UNDO={st:[],re:[],snap:new Map(),pend:new Set(),skip:false,t:null,size:0};
+function undoReset(){UNDO.st=[];UNDO.re=[];UNDO.snap.clear();UNDO.pend.clear();UNDO.size=0;clearTimeout(UNDO.t);undoUi()}
+function undoSeed(){Object.keys(docs).forEach(id=>{if(docs[id]&&!UNDO.snap.has(id)&&!UNDO.pend.has(id))UNDO.snap.set(id,JSON.stringify(docs[id]))})}
+function undoNote(id){if(UNDO.skip)return;UNDO.pend.add(id);clearTimeout(UNDO.t);UNDO.t=setTimeout(undoCommit,350)}
+function undoCommit(){clearTimeout(UNDO.t);if(!UNDO.pend.size)return;const en={};let n=0,sz=0;
+  UNDO.pend.forEach(id=>{const now=docs[id]?JSON.stringify(docs[id]):null,had=UNDO.snap.has(id),prev=had?UNDO.snap.get(id):null;if(had&&now===prev)return;if(!had&&now===null)return;en[id]=prev;n++;sz+=(prev||"").length;if(now===null)UNDO.snap.delete(id);else UNDO.snap.set(id,now)});
+  UNDO.pend.clear();if(!n){undoUi();return}UNDO.st.push({e:en,sz});UNDO.size+=sz;UNDO.re=[];
+  while(UNDO.st.length>40||(UNDO.size>60e6&&UNDO.st.length>1)){const o=UNDO.st.shift();UNDO.size-=o.sz}undoUi()}
+function undoApply(from,to,word){undoCommit();const en=from.pop();if(!en){toast("Nothing to "+word);return}
+  const inv={};UNDO.skip=true;
+  Object.keys(en.e).forEach(id=>{inv[id]=UNDO.snap.has(id)?UNDO.snap.get(id):null;const v=en.e[id];
+    if(v===null){delete docs[id];UNDO.snap.delete(id);try{removeDoc(id)}catch(e){}}else{docs[id]=JSON.parse(v);UNDO.snap.set(id,v);touch(id)}});
+  UNDO.skip=false;to.push({e:inv,sz:en.sz});
+  if(!cur()){const ys=years();if(ys.length)ui.year=ys[ys.length-1]}
+  ui.modal=null;renderModal();render();undoUi();toast((word==="undo"?"Undid":"Redid")+" the last change")}
+const undoDo=()=>undoApply(UNDO.st,UNDO.re,"undo"),redoDo=()=>undoApply(UNDO.re,UNDO.st,"redo");
+function undoUi(){const u=document.getElementById("undoBtn"),r=document.getElementById("redoBtn");if(u)u.disabled=!UNDO.st.length&&!UNDO.pend.size;if(r)r.disabled=!UNDO.re.length}
+function touch(id){_tc=null;pending.add(id);undoNote(id);setSave("Saving…");clearTimeout(flushTimer);flushTimer=setTimeout(flush,500)}
 async function flush(){
   if(writing){flushTimer=setTimeout(flush,300);return}
   writing=true;let err=null;
@@ -492,6 +510,7 @@ async function writeSaves(){
   try{if(db)await db.doc("league/_saves").set({list:saves});else await lset("nr_saves",saves)}catch(e){toast("Couldn't save the list of saves")}
 }
 function rebuild(){
+  undoReset();
   Object.keys(docs).forEach(k=>delete docs[k]);Object.keys(lastJson).forEach(k=>delete lastJson[k]);pending.clear();
   raw.forEach((data,sid)=>{const [sl,id]=parseSid(sid);if(sl===slot){docs[id]=JSON.parse(JSON.stringify(data));lastJson[id]=canon(data)}});
   const polech=[];Object.keys(docs).forEach(did=>{const st=docs[did]&&docs[did].settings;if(st&&+st.pole>0){if(!(st.qpts&&st.qpts.length))st.qpts=[+st.pole];st.pole=0;polech.push(did)}});
@@ -554,9 +573,9 @@ function onSnap(snap){
     raw.set(sid,data);
     const j=canon(data);
     if(j===lastJson[id])return;
-    docs[id]=JSON.parse(JSON.stringify(data));lastJson[id]=j;ch=true;
+    docs[id]=JSON.parse(JSON.stringify(data));lastJson[id]=j;UNDO.snap.delete(id);ch=true;
   });
-  if(!ready){ready=true;if(!saves.some(x=>x.id===slot)){slot=saves[0].id;try{localStorage.setItem("nr_slot",slot)}catch(e){}rebuild()}firstRun();ch=true;setSave("Saved")}
+  if(!ready){ready=true;if(!saves.some(x=>x.id===slot)){slot=saves[0].id;try{localStorage.setItem("nr_slot",slot)}catch(e){}rebuild()}firstRun();ch=true;setSave("Saved");setTimeout(()=>{undoReset();undoSeed()},1500)}
   if(ch)render();
 }
 async function boot(){
@@ -564,7 +583,7 @@ async function boot(){
   try{if(window.claude&&claude.use){db=await claude.use("db");dl=await claude.use("downloads")}}catch(e){db=null}
   if(db){db.collection("league").onSnapshot(onSnap,e=>{toast("Storage error: "+e.code)});
     try{db.collection("photos").onSnapshot(snap=>{let ch=false;snap.docChanges().forEach(c=>{const id=c.doc.id;if(c.type==="removed"){const k=PHID.get(id);if(k){PH.delete(k);PHID.delete(id);ch=true}return}const o=c.doc.data();if(o&&o.k&&o.v){PH.set(o.k,o.v);PHID.set(id,o.k);ch=true}});if(ch)render()},()=>{})}catch(e){}}
-  else{await loadLocal();ready=true;firstRun();setSave("Saved on this device");render()}
+  else{await loadLocal();ready=true;firstRun();setSave("Saved on this device");render();setTimeout(()=>{undoReset();undoSeed()},1500)}
 }
 
 /* ---------- calculations ---------- */
@@ -679,7 +698,7 @@ function head(){
   const ys=years();
   return `<header class="top"><div class="in"><div class="bar">
     <div class="brand"><span class="flag"></span><div><b>NR2003 Tracker</b></div></div>
-    <div class="barR"><button class="btn sm" data-act="saves" title="Switch, save or reset your league" id="savesBtn">${esc(slotName())} ▾</button><label class="lab">Season <select id="yearSel">${ys.map(y=>`<option ${y===ui.year?"selected":""}>${y}</option>`).join("")}</select></label><button class="btn sm" data-act="theme" id="themeBtn" title="Switch between automatic, light and dark">${esc(themeLabel())}</button><span class="save" id="saveState">${esc(saveState)}</span></div></div>
+    <div class="barR"><button class="btn sm" id="undoBtn" data-act="undo" title="Undo the last change (Ctrl+Z)" aria-label="Undo" ${UNDO.st.length||UNDO.pend.size?"":"disabled"}>↶ Undo</button><button class="btn sm" id="redoBtn" data-act="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" ${UNDO.re.length?"":"disabled"}>↷ Redo</button><button class="btn sm" data-act="saves" title="Switch, save or reset your league" id="savesBtn">${esc(slotName())} ▾</button><label class="lab">Season <select id="yearSel">${ys.map(y=>`<option ${y===ui.year?"selected":""}>${y}</option>`).join("")}</select></label><button class="btn sm" data-act="theme" id="themeBtn" title="Switch between automatic, light and dark">${esc(themeLabel())}</button><span class="save" id="saveState">${esc(saveState)}</span></div></div>
     <nav class="series">${SERIES.map(([k,n])=>{const d=docs[docId(k,ui.year)];return `<button data-act="series" data-v="${k}" data-s="${k}" class="${ui.series===k?"on":""}">${esc(d?d.name:n)}</button>`}).join("")}<button class="addser" data-act="goSeries" title="Add a series" aria-label="Add a series">+</button></nav>
     <nav class="views">${VIEWS.map(([k,n])=>`<button data-act="view" data-v="${k}" class="${ui.view===k?"on":""}">${n}</button>`).join("")}</nav>
   </div></header>`;
@@ -691,7 +710,7 @@ function withHidden(fn){const h=hiddenSet();if(!h.size)return fn();const saved=[
   try{return fn()}finally{saved.forEach(([dd,a])=>{dd.drivers=a})}}
 function render(){_tc=null;withHidden(render0)}
 function render0(){
-  refreshSeries();if(!SERIES.some(x=>x[0]===ui.series))ui.series=SERIES[0][0];
+  refreshSeries();if(!SERIES.some(x=>x[0]===ui.series))ui.series=SERIES[0][0];try{undoSeed()}catch(e){}
   applyColors();
   const a=document.activeElement,fid=a&&a.id==="filter"?a.selectionStart:null;
   const app=$("#app");
@@ -712,7 +731,7 @@ const emptyHint=d=>!d.drivers.length||!d.races.length?`<div class="help"><b>Gett
 function miniStand(d,n){
   const st=standings(d).rows.slice(0,n);
   if(!st.length)return '<div class="empty small">No drivers yet</div>';
-  return `<div class="tw"><table><tbody>${st.map(s=>`<tr><td class="rank">${s.rank}</td><td><span class="car">${esc(s.num)}</span> ${s.id?drvA(s):esc(s.name)}</td><td class="n"><b>${s.show}</b></td><td class="n muted">${s.wins?s.wins+" W":""}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="tw"><table><tbody>${st.map(s=>`<tr><td class="rank">${s.rank}</td><td><span class="car">${esc(s.num)}</span> ${s.id?drvA(s,d):esc(s.name)}</td><td class="n"><b>${s.show}</b></td><td class="n muted">${s.wins?s.wins+" W":""}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function calDefault(){let best="";
   SERIES.forEach(([k])=>{const d=docs[docId(k,ui.year)];if(d){const n=d.races.find(r=>!r.done&&r.date);if(n&&(!best||n.date<best))best=n.date}});
@@ -746,7 +765,7 @@ function vOverview(d0){
       <div class="small muted">${done.length} of ${d.races.length} races</div><div class="prog"><b style="width:${d.races.length?100*done.length/d.races.length:0}%"></b></div>
       <dl class="kv" style="margin-top:10px">
         <dt>Last race</dt><dd>${last?`<b>${esc(last.name)}</b>${last.track?" · "+esc(last.track):""}`:"–"}</dd>
-        <dt>Winner</dt><dd>${w?carTag(w):"–"}</dd><dt>Pole</dt><dd>${p?carTag(p):"–"}</dd>
+        <dt>Winner</dt><dd>${w?carTag(w,d):"–"}</dd><dt>Pole</dt><dd>${p?carTag(p,d):"–"}</dd>
         <dt>Next up</dt><dd>${next?`<b>${esc(next.name)}</b>${next.track?" · "+esc(next.track):""} ${next.date?`<span class="muted">(${esc(fmtDate(next.date))})</span>`:""}`:(d.races.length?"Season complete":"–")}</dd>
       </dl></div>
       <div style="border-top:1px solid var(--line)">${miniStand(d,5)}</div>
@@ -1805,8 +1824,9 @@ function mgName(nat){const p=MG_N[MG_NP[nat]||"en"],used=mgNames();let n="";
   for(let i=0;i<40;i++){n=mgPick(p.f)+" "+mgPick(p.l);if(!used.has(phKey(n)))return n}
   for(let i=0;i<40;i++){n=mgPick(p.f)+" "+String.fromCharCode(65+Math.floor(Math.random()*26))+". "+mgPick(p.l);if(!used.has(phKey(n)))return n}
   return n}
-function mgEach(name,fn){const k=phKey(name);Object.keys(docs).forEach(did=>{const dd=docs[did];if(!dd||!dd.drivers)return;let ch=false;dd.drivers.forEach(z=>{if(phKey(z.name)===k&&fn(z,dd))ch=true});if(ch)touch(did)})}
-function mgExists(name){const k=phKey(name);return Object.values(docs).some(dd=>dd&&dd.drivers&&dd.drivers.some(z=>phKey(z.name)===k))}
+function mgEach(name,fn){const k=phKey(name);Object.keys(docs).forEach(did=>{const dd=docs[did];if(!dd||!dd.drivers)return;let ch=false;dd.drivers.forEach(z=>{if(phKey(z.name)===k&&fn(z,dd))ch=true});(dd.freeAgents||[]).forEach(z=>{if(phKey(z.name)===k&&fn(z,{year:z.yr||dd.year}))ch=true});if(ch)touch(did)})}
+function mgExists(name){const k=phKey(name);return Object.values(docs).some(dd=>dd&&dd.drivers&&(dd.drivers.some(z=>phKey(z.name)===k)||(dd.freeAgents||[]).some(z=>phKey(z.name)===k)))}
+function mgPoolAdd(d,o){d.freeAgents=d.freeAgents||[];d.freeAgents.push({name:o.name,age:o.age==null?"":o.age,nat:o.nat||"",hometown:o.hometown||"",num:"",team:"",r:{},yr:d.year,mg:true})}
 function mgSetName(old,nv){const ok=phKey(old),nk=phKey(nv);
   mgEach(old,z=>{z.name=nv;return true});
   if(ok!==nk&&PH.has(ok)){const v=PH.get(ok);phSave(old,null);phSave(nv,v)}
@@ -1836,17 +1856,13 @@ function mgNatFix(v){v=natNorm(v);const k=Object.keys(NATS).find(n=>n.toLowerCas
 function mgAddDriver(){const d=cur(),q=i=>(($("#"+i)||{}).value||"").trim(),name=q("mgNewName").replace(/\s+/g," ");
   if(!name){toast("Type a driver name first");return}
   const fill=ui.mgFill===true;let nat=q("mgNewNat"),age=q("mgNewAge"),home=q("mgNewHome");nat=nat?mgNatFix(nat):"";
-  const k=phKey(name);if(d.drivers.some(z=>phKey(z.name)===k)){toast(name+" is already on the "+d.year+" roster");return}
-  const src=rosFind(d,name);let x;
-  if(src){rosAddNames(d,[name],true);x=d.drivers.find(z=>phKey(z.name)===k)}
-  else{x=mkDriver();x.name=name;d.drivers.push(x);toast("Added "+name+" to "+d.year)}
-  if(!x)return;
-  if(nat)x.nat=nat;if(home)x.hometown=home;if(age!==""&&!isNaN(age))x.age=Math.max(0,Math.min(120,Math.round(+age)));
-  if(!src&&fill){if(!x.nat)x.nat=mgNat();if(!x.hometown){const h=mgHome(x.nat);if(h)x.hometown=h}if(x.age===""||x.age==null)x.age=mgAge(false)}
-  touch(docId(d.series,d.year));if(ui.drvFilter==="Inactive"||ui.drvFilter==="Retired")ui.drvFilter="all";ui.filter="";render()}
+  if(mgExists(name)){toast(name+" already exists. Pick a different name.");return}
+  const o={name,nat,hometown:home,age:age!==""&&!isNaN(age)?Math.max(0,Math.min(120,Math.round(+age))):""};
+  if(fill){if(!o.nat)o.nat=mgNat();if(!o.hometown){const h=mgHome(o.nat);if(h)o.hometown=h}if(o.age==="")o.age=mgAge(false)}
+  mgPoolAdd(d,o);touch(docId(d.series,d.year));if(ui.drvFilter==="Active"||ui.drvFilter==="Retired")ui.drvFilter="all";ui.filter="";toast("Added "+name+" to the driver list. Put them on a roster from the Roster tab.");render()}
 function mgAddRandom(){const d=cur(),n=Math.max(1,Math.min(100,Math.round(+(($("#mgRandN")||{}).value)||1)));
-  for(let i=0;i<n;i++){const x=mkDriver(),nat=mgNat();x.nat=nat;x.name=mgName(nat);x.age=mgAge(false);const h=mgHome(nat);if(h)x.hometown=h;d.drivers.push(x)}
-  touch(docId(d.series,d.year));if(ui.drvFilter==="Inactive"||ui.drvFilter==="Retired")ui.drvFilter="all";ui.filter="";toast("Added "+n+" random driver"+(n===1?"":"s")+" to "+d.year);render()}
+  for(let i=0;i<n;i++){const nat=mgNat(),o={nat,name:mgName(nat),age:mgAge(false)};const h=mgHome(nat);if(h)o.hometown=h;mgPoolAdd(d,o)}
+  touch(docId(d.series,d.year));if(ui.drvFilter==="Active"||ui.drvFilter==="Retired")ui.drvFilter="all";ui.filter="";toast("Added "+n+" random driver"+(n===1?"":"s")+" to the driver list. Put them on a roster from the Roster tab.");render()}
 function vDrivers(d0){
   const f=ui.filter.toLowerCase(),by=new Map(),Y=ui.year;
   Object.values(docs).filter(x=>x&&x.series).sort((a,b)=>a.year-b.year).forEach(dd=>{
@@ -1858,6 +1874,7 @@ function vDrivers(d0){
     const ys=[...e.yrs.keys()].sort((a,b)=>a-b),show=e.yrs.has(Y)?Y:(ys.filter(y=>y<Y).pop()||ys[0]),ent=e.yrs.get(show);
     const age=(ent.find(z=>z.age!==""&&z.age!=null)||{}).age;
     return {name:e.name,photo:photoOf(e.name),home:e.home||"",nat:e.nat||"",age:age==null?"":age,ent,year:show,status:e.retired?"Retired":e.yrs.has(Y)?"Active":"Inactive"}});
+  {const seenP=new Set(people.map(z=>phKey(z.name)));Object.values(docs).forEach(dd=>{(dd&&dd.freeAgents||[]).forEach(e=>{const k=phKey(e.name);if(!k||seenP.has(k))return;seenP.add(k);const a=parseFloat(e.age);people.push({name:e.name,photo:photoOf(e.name),home:e.hometown||"",nat:e.nat||"",age:isNaN(a)?"":a+(Y-(e.yr||dd.year)),ent:[],year:Y,status:"Inactive"})})})}
   const cnt={all:people.length,Active:0,Inactive:0,Retired:0};people.forEach(x=>cnt[x.status]++);
   const flt=ui.drvFilter||"all";
   let list=people.filter(e=>(flt==="all"||e.status===flt)&&(!f||(e.name+" "+e.nat+" "+(e.home||"")+" "+e.status+" "+e.ent.map(z=>z.num+" "+z.team+" "+z.sn).join(" ")).toLowerCase().includes(f)));
@@ -1877,7 +1894,7 @@ function vDrivers(d0){
   const head=[["name","Driver"],["status","Status"],["age","Age"],["nat","Nationality"],["home","Hometown"],["num","#"],["team","Team"],["series","Series"],["year","Season"]].map(([k,n])=>`<th class="s ${c===k?"on":""}" data-act="sortDrvs" data-v="${k}">${n}${c===k?(dir>0?" ▲":" ▼"):""}</th>`).join("");
   const pill={Active:"ok",Inactive:"",Retired:"rk"};
   const rows=list.map(e=>{const one=z=>e.ent.map(z).join("");
-    return `<tr><td class="name"><span style="display:inline-flex;align-items:center;gap:8px">${e.photo?`<img class="pic" src="${e.photo}" alt="">`:`<span class="pic ph" aria-hidden="true">${esc(e.name.trim().split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase())}</span>`}<a href="#" data-act="drvAt" data-s="${e.ent[0].s}" data-id="${e.ent[0].id}" data-y="${e.year}">${esc(e.name)}</a></span></td><td><span class="pill ${pill[e.status]}">${e.status}</span></td><td class="n">${e.age===""?'<span class="muted">–</span>':esc(e.age)}</td><td>${e.nat?natLink(e.nat):'<span class="muted">–</span>'}</td><td>${e.home?esc(e.home):'<span class="muted">–</span>'}</td>
+    return `<tr><td class="name"><span style="display:inline-flex;align-items:center;gap:8px">${e.photo?`<img class="pic" src="${e.photo}" alt="">`:`<span class="pic ph" aria-hidden="true">${esc(e.name.trim().split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase())}</span>`}${e.ent[0]?`<a href="#" data-act="drvAt" data-s="${e.ent[0].s}" data-id="${e.ent[0].id}" data-y="${e.year}">${esc(e.name)}</a>`:esc(e.name)}</span></td><td><span class="pill ${pill[e.status]}">${e.status}</span></td><td class="n">${e.age===""?'<span class="muted">–</span>':esc(e.age)}</td><td>${e.nat?natLink(e.nat):'<span class="muted">–</span>'}</td><td>${e.home?esc(e.home):'<span class="muted">–</span>'}</td>
     <td>${one(z=>`<div><span class="car">${esc(z.num)}</span></div>`)}</td><td>${one(z=>`<div>${teamLink(z)||'<span class="muted">–</span>'}</div>`)}</td><td>${one(z=>`<div><a href="#" data-act="serAt" data-s="${z.s}" data-y="${z.year}">${esc(z.sn)}</a></div>`)}</td><td class="n">${e.year}</td></tr>`}).join("");
   const mgr=!!ui.drvMgr;
   const rowsM=mgr?list.map(e=>{const dice=(f,t)=>`<button class="btn sm" data-act="mgDice" data-f="${f}" title="Randomize ${t}" aria-label="Randomize ${t} for ${esc(e.name)}">🎲</button>`,one=z=>e.ent.map(z).join("");
@@ -1885,11 +1902,11 @@ function vDrivers(d0){
     <td><span style="display:inline-flex;gap:4px"><input type="number" min="0" max="120" class="w-xs" data-mg="age" value="${esc(e.age)}" aria-label="Age in ${e.year}" title="Age in ${e.year}. Other seasons are worked out from the birth year.">${dice("age","the age")}</span></td>
     <td><span style="display:inline-flex;gap:4px"><input type="text" list="natListM" class="w-l" data-mg="nat" value="${esc(e.nat)}" placeholder="Country" aria-label="Nationality">${dice("nat","the nationality")}</span></td>
     <td><span style="display:inline-flex;gap:4px"><input type="text" class="w-l" data-mg="home" value="${esc(e.home)}" placeholder="City, State" aria-label="Hometown">${dice("home","the hometown")}</span></td>
-    <td>${one(z=>`<div><span class="car">${esc(z.num)}</span></div>`)}</td><td>${one(z=>`<div>${teamLink(z)||'<span class="muted">–</span>'}</div>`)}</td><td>${one(z=>`<div>${esc(z.sn)}</div>`)}</td><td class="n">${e.year}</td></tr>`}).join(""):"";
-  const mgPanel=mgr?`<div class="card" style="padding:12px"><div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px"><b>Add to ${Y}</b>
+    <td>${one(z=>`<div><span class="car">${esc(z.num)}</span></div>`)}</td><td>${one(z=>`<div>${teamLink(z)||'<span class="muted">–</span>'}</div>`)}</td><td>${one(z=>`<div>${esc(z.sn)}</div>`)}</td><td class="n">${e.year}</td><td><button class="btn sm danger" data-act="mgDel" data-confirm="1" title="Delete ${esc(e.name)} from every season and series" aria-label="Delete ${esc(e.name)}">Delete</button></td></tr>`}).join(""):"";
+  const mgPanel=mgr?`<div class="card" style="padding:12px"><div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px"><b>Add a driver</b>
     <input type="text" id="mgNewName" list="rosPickM" autocomplete="off" placeholder="Name (new, or pick an existing driver)" style="width:260px" aria-label="New driver name"><datalist id="rosPickM">${rosPeople(cur()).map(e=>`<option value="${esc(e.name)}">`).join("")}</datalist>
     <input type="text" id="mgNewNat" list="natListM" placeholder="Nationality" style="width:140px" aria-label="Nationality"><input type="number" id="mgNewAge" min="0" max="120" placeholder="Age" style="width:70px" aria-label="Age"><input type="text" id="mgNewHome" placeholder="Hometown" style="width:170px" aria-label="Hometown">
-    <button class="btn pri" data-act="mgAdd" title="Add this driver to the ${Y} roster. An existing driver's details come along.">Add driver</button>
+    <button class="btn pri" data-act="mgAdd" title="Add this driver to your driver list. They are not put on any roster.">Add driver</button>
     <label class="small" style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" class="chk" data-mgfill="1" ${ui.mgFill===true?"checked":""}> Randomize blank details</label>
     <span class="sp"></span><input type="number" id="mgRandN" min="1" max="100" value="1" style="width:64px" aria-label="How many random drivers"><button class="btn" data-act="mgAddRand" title="Add drivers with a random name, nationality, age and hometown">Add random drivers</button></div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><b>Randomize the ${list.length} driver${list.length===1?"":"s"} shown below</b><span class="sp"></span>
@@ -1900,14 +1917,16 @@ function vDrivers(d0){
   return `<div class="row"><h2>Drivers · ${list.length}</h2><span class="sp"></span><input type="text" id="filter" placeholder="Filter by name, team, #, series" value="${esc(ui.filter)}" style="width:240px"><button class="btn ${ui.drvMgr?"pri":""}" data-act="drvMgr" title="Edit and randomize driver names, ages, nationalities and hometowns">Driver manager</button><button class="btn" data-act="ageLookup" title="Find real drivers' birth dates and fill in their ages for this season">Look up real ages</button><button class="btn" data-act="natLookup" title="Find real drivers' nationalities">Look up nationalities</button><button class="btn" data-act="homeLookup" title="Find real drivers' birthplaces">Look up hometowns</button><button class="btn" data-act="photoLookup" title="Find photos of real drivers on Wikipedia">Find all photos</button></div>
     <div class="row">${seg}</div>${mgPanel}
     <div class="help"><b>Active</b> drivers are on a roster in the ${Y} season. <b>Inactive</b> drivers raced in other seasons but are not in ${Y}. <b>Retired</b> drivers are the ones marked retired in their profile. The number, team and series shown are from the season in the last column. A driver who runs in more than one series is listed once.</div>
-    <div class="card tw">${list.length?`<table><thead><tr>${head}</tr></thead><tbody>${mgr?rowsM:rows}</tbody></table>`:'<div class="empty">No drivers match.</div>'}</div>`;
+    <div class="card tw">${list.length?`<table><thead><tr>${head}${mgr?"<th></th>":""}</tr></thead><tbody>${mgr?rowsM:rows}</tbody></table>`:'<div class="empty">No drivers match.</div>'}</div>`;
 }
 /* ===== add drivers to a roster: type new names or pick existing ones ===== */
 function rosPeople(d){const on=new Set(d.drivers.map(z=>phKey(z.name))),m=new Map();
   Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers||dd===d)return;dd.drivers.forEach(z=>{const k=phKey(z.name);if(!k||on.has(k))return;
     const sc=(dd.series===d.series?0:1000)+Math.abs(dd.year-d.year)+(dd.year>d.year?0.5:0);let e=m.get(k);if(!e||sc<e.sc)m.set(k,{k,name:z.name,x:z,dd,sc,ret:!!(e&&e.ret)||!!z.retired});else if(z.retired)e.ret=true})});
+  Object.values(docs).forEach(dd=>{(dd&&dd.freeAgents||[]).forEach(e=>{const k=phKey(e.name);if(!k||on.has(k)||m.has(k))return;m.set(k,{k,name:e.name,x:Object.assign(mkDriver(),e),dd:{year:e.yr||dd.year,series:dd.series},sc:500,ret:false})})});
   return [...m.values()].sort((a,b)=>a.name.localeCompare(b.name))}
-function rosFind(d,name){const k=phKey(name);let best=null;Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers||dd===d)return;const x=dd.drivers.find(z=>phKey(z.name)===k);if(!x)return;
+function rosFind(d,name){const k=phKey(name);let best=null;
+  Object.values(docs).forEach(dd=>{(dd&&dd.freeAgents||[]).forEach(e=>{if(phKey(e.name)===k&&(!best||best.sc>500))best={x:Object.assign(mkDriver(),e),dd:{year:e.yr||dd.year,series:dd.series},sc:500}})});Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers||dd===d)return;const x=dd.drivers.find(z=>phKey(z.name)===k);if(!x)return;
   const sc=(dd.series===d.series?0:1000)+Math.abs(dd.year-d.year)+(dd.year>d.year?0.5:0);if(!best||sc<best.sc)best={x,dd,sc}});return best}
 function rosAddNames(d,names,copy){let nw=0,ex=0;const dup=[],clash=[];
   names.forEach(nm=>{nm=String(nm).replace(/\s+/g," ").trim();if(!nm)return;const k=phKey(nm);
@@ -1920,7 +1939,7 @@ function rosAddNames(d,names,copy){let nw=0,ex=0;const dup=[],clash=[];
       if(String(x.num||"").trim()!==""&&d.drivers.some(z=>String(z.num).trim()===String(x.num).trim())){clash.push(x.name);x.num=""}
       ex++}
     else{x=mkDriver();x.name=nm;nw++}
-    d.drivers.push(x)});
+    d.drivers.push(x);Object.values(docs).forEach(dd=>{if(dd&&dd.freeAgents&&dd.freeAgents.some(e=>phKey(e.name)===k)){dd.freeAgents=dd.freeAgents.filter(e=>phKey(e.name)!==k);touch(docId(dd.series,dd.year))}})});
   if(nw+ex)touch(docId(d.series,d.year));
   const msg=[];if(nw)msg.push(nw+" new");if(ex)msg.push(ex+" existing");
   toast((msg.length?"Added "+msg.join(" and ")+" driver"+(nw+ex===1?"":"s"):"Nothing added")+(dup.length?". Already on the roster: "+dup.join(", "):"")+(clash.length?". Car number left blank for "+clash.join(", ")+" because it is taken":"")+".");
@@ -1986,14 +2005,14 @@ function vPayroll(d){
 /* ---- free agency ---- */
 const faDKeys=d=>RALL(d).filter(z=>z[2]==="d").map(z=>z[0]);
 const faBlank=x=>!String(x.name||"").trim();
-function faVacate(d,o){faKeep(d,o);const dk=faDKeys(d);["name","age","nat","hometown","sal","cEnd"].forEach(k=>o[k]="");if(d.settings&&d.settings.drvNum)o.num="";o.rookie=false;o.retired=false;if(o.r)dk.forEach(k=>{delete o.r[k]})}
+function faVacate(d,o,nokeep){if(!nokeep)faKeep(d,o);const dk=faDKeys(d);["name","age","nat","hometown","sal","cEnd"].forEach(k=>o[k]="");if(d.settings&&d.settings.drvNum)o.num="";o.rookie=false;o.retired=false;if(o.r)dk.forEach(k=>{delete o.r[k]})}
 let faLog=null;
 function faKeep(doc,x){if(!doc||!x||faBlank(x)||x.retired)return;const dk=RALL(doc).filter(z=>z[2]==="d").map(z=>z[0]),r={};if(x.r)dk.forEach(k=>{if(x.r[k])r[k]=JSON.parse(JSON.stringify(x.r[k]))});
   const key=phKey(x.name);doc.freeAgents=(doc.freeAgents||[]).filter(e=>phKey(e.name)!==key);doc.freeAgents.push({name:x.name,age:x.age,nat:x.nat||"",hometown:x.hometown||"",num:x.num==null?"":x.num,team:x.team||"",r,yr:doc.year})}
 function faPool(d,prev,oth,ser){const dk=faDKeys(d),have=new Set(d.drivers.filter(x=>!faBlank(x)).map(x=>phKey(x.name))),out=[],seen=new Set();
   const snap=(x,from,last,age,why,ser)=>{const r={};if(x.r)dk.forEach(k=>{if(x.r[k])r[k]=JSON.parse(JSON.stringify(x.r[k]))});return {ser,num:x.num==null?"":String(x.num),key:phKey(x.name),name:x.name,age:age,nat:x.nat||"",hometown:x.hometown||"",r,from,last:last||"",why,rt:avgRate({r},"d")}};
 const busy=new Set();Object.values(docs).forEach(dd=>{if(!dd||!dd.drivers||dd.year!==d.year)return;dd.drivers.forEach(x=>{if(!faBlank(x)&&String(x.team||"").trim()&&!x.retired&&conSt(x,dd.year)!=="expired")busy.add(phKey(x.name))})});
-  const fas=(dd,why)=>(dd.freeAgents||[]).forEach(e=>{const k=phKey(e.name);if(!k||have.has(k)||seen.has(k)||busy.has(k))return;seen.add(k);const a=parseFloat(e.age);out.push(snap(e,null,e.team,isNaN(a)?"":a+(d.year-(e.yr||dd.year)),why,dd.series))});
+  const fas=(dd,why)=>(dd.freeAgents||[]).forEach(e=>{const k=phKey(e.name);if(!k||have.has(k)||seen.has(k)||busy.has(k))return;seen.add(k);const a=parseFloat(e.age);out.push(snap(e,null,e.team,isNaN(a)?"":a+(d.year-(e.yr||dd.year)),e.mg?"Added in driver manager":why,dd.series))});
   d.drivers.forEach(x=>{if(faBlank(x)||x.retired||conSt(x,d.year)!=="expired")return;const k=phKey(x.name);if(seen.has(k))return;seen.add(k);out.push(snap(x,x.id,x.team,x.age,"Contract expired",d.series))});
   fas(d,"Released");
   if(prev){const pd=docsFor(d.series).filter(z=>z.year<d.year).pop();if(pd)pd.drivers.forEach(x=>{if(faBlank(x)||x.retired)return;const k=phKey(x.name);if(have.has(k)||seen.has(k))return;seen.add(k);const a=parseFloat(x.age);out.push(snap(x,null,x.team,isNaN(a)?"":a+(d.year-pd.year),"Not on this roster",d.series))})}
@@ -2038,6 +2057,48 @@ function modalPaySal(){
     <label class="row" style="gap:6px"><input type="checkbox" class="chk" data-ps="cap" ${m.cap?"checked":""} ${+payCfg(d).cap>0?"":"disabled"}> <span class="small">${+payCfg(d).cap>0?"Keep every team within the "+money(+payCfg(d).cap)+" salary cap":"Keep teams within the salary cap (set a cap on this tab first)"}</span></label>
     <div class="small muted">${n} driver${n===1?"":"s"} in ${d.year} will be changed.</div></div>
   <footer><span class="sp"></span><button class="btn pri" data-act="psApply" ${n?"":"disabled"}>Set ${n} salar${n===1?"y":"ies"}</button></footer></div>`}
+/* ---- random roster entries ---- */
+const RND_TA=["Apex","Summit","Redline","Ironclad","Blue Ridge","Thunder","Silver Creek","Crimson","Patriot","Lone Star","Carolina","Midwest","Granite","Falcon","Vortex","Pinnacle","Rapid","Eagle","Harbor","Cobalt","Legacy","Frontier","Velocity","Bayou","Prairie","Northstar","Black Hawk","Copperhead","Hometown","Liberty","Mustang Ridge","Rocky Top","Stonewall","Sunbelt","Tidewater","Union","Wildcat","Iron Horse","Palmetto","Dixie"];
+const RND_TS=["Racing","Motorsports","Performance","Competition","Racing Team","Speedworks","Race Engineering","Motorsports Group","Autosport"];
+const RND_SN=["Harlan","Whitfield","Maddox","Coleman","Brandt","Dawson","Prescott","Sutter","Kessler","Holloway","Bishop","Calloway","Fenwick","Garrison","Larkin","Mercer","Novak","Quinlan","Rutledge","Tolliver","Vance","Wexler"];
+const RND_SP=["Apex Motor Oil","Summit Insurance","Redline Energy","Ironclad Tools","Blue Ridge Bank","Thunder Tires","Carolina Smokehouse","Lone Star Jerky","Granite Auto Parts","Falcon Fuel","Vortex Batteries","Pinnacle Paint","Rapid Delivery","Eagle Lager","Cobalt Lubricants","Legacy Mutual","Frontier Wireless","Velocity Brakes","Bayou Hot Sauce","Prairie Feed & Seed","Northstar Credit Union","Copperhead Whiskey","Liberty Roofing","Stonewall Lumber","Sunbelt Rentals","Tidewater Seafood","Union Steel","Wildcat Cola","Palmetto Peaches","Dixie Diesel","Hometown Hardware","Mile High Pizza","Black Gold Oil","Silver Star Auto","Red River Trucking","Patriot Pickups","Crimson Cola","Midwest Grain","Harbor Marine","Rocky Top Salsa"];
+const rndPick=a=>a[Math.floor(Math.random()*a.length)];
+const RND_REAL=["Mobil 1","Coca-Cola","Home Depot","Lowe's","Budweiser","Sunoco","Goodyear","Monster Energy","Busch Light","Camping World","FedEx","Dollar General","Menards","Pepsi","Mountain Dew","Valvoline","NAPA Auto Parts","Auto-Owners Insurance","Interstate Batteries","Kroger","Bass Pro Shops","Quaker State","Advance Auto Parts","Cheez-It","Fastenal","GEICO","Gibson","Jimmy John's","Kellogg's","Lucas Oil","M&M's","Rheem","Snap-on","State Farm","Tide","Zerex","Wrangler","O'Reilly Auto Parts","Shell-Pennzoil","Miller Lite"];
+function rndCore(d,pool,m){
+  const size=Math.max(1,Math.min(10,Math.round(+m.size||1))),blank=v=>!String(v==null?"":v).trim(),all=m.scope==="all";
+  const usedNums=new Set(d.drivers.filter(x=>!(all&&pool.includes(x))).map(x=>String(x.num).trim()).filter(Boolean));
+  const r={nn:0,nt:0,nm:0,ns:0,noNum:0};
+  if(m.fNum){const free=[];for(let i=0;i<=99;i++)if(!usedNums.has(String(i)))free.push(i);for(let i=free.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[free[i],free[j]]=[free[j],free[i]]}
+    pool.forEach(x=>{if(!all&&!blank(x.num))return;if(!free.length){r.noNum++;return}x.num=String(free.pop());r.nn++})}
+  const makes=makeNames(d),mk=makes.length?makes:["Chevrolet","Ford","Toyota","Dodge"];
+  const usedT=new Set(d.drivers.filter(x=>!(all&&pool.includes(x))).map(x=>String(x.team||"").trim().toLowerCase()).filter(Boolean)),newT=()=>{for(let t=0;t<400;t++){const nm=Math.random()<.35?rndPick(RND_SN)+" "+rndPick(RND_TS):rndPick(RND_TA)+" "+rndPick(RND_TS);if(!usedT.has(nm.toLowerCase())){usedT.add(nm.toLowerCase());return nm}}return rndPick(RND_TA)+" "+rndPick(RND_TS)+" "+(usedT.size+1)};
+  const teamPool=m.fTeam?pool.filter(x=>all||blank(x.team)):[];
+  for(let i=0;i<teamPool.length;i+=size){const nm0=newT(),mkx=rndPick(mk);teamPool.slice(i,i+size).forEach(x=>{x.team=nm0;r.nt++;if(m.fMake){x.make=mkx;r.nm++}})}
+  if(m.fMake)pool.forEach(x=>{if(teamPool.includes(x))return;if(!all&&!blank(x.make))return;const same=d.drivers.find(z=>z!==x&&!blank(z.team)&&z.team===x.team&&!blank(z.make)&&!pool.includes(z));x.make=same?same.make:rndPick(mk);r.nm++});
+  if(m.fSponsor){const src=m.sp==="real"?RND_REAL:m.sp==="mix"?RND_REAL.concat(RND_SP):RND_SP,sp=src.slice().sort(()=>Math.random()-.5);let k=0;pool.forEach(x=>{if(!all&&!blank(x.sponsor))return;x.sponsor=sp[k++%sp.length];r.ns++})}
+  return r}
+function rndApply(){const m=ui.modal,d=cur(),n=Math.max(0,Math.min(100,Math.round(+m.n||0))),f=ui.filter.toLowerCase(),made=[];
+  for(let i=0;i<n;i++){const x=mkDriver(),nat=mgNat();x.nat=nat;x.name=mgName(nat);x.age=mgAge(false);const h=mgHome(nat);if(h)x.hometown=h;d.drivers.push(x);made.push(x)}
+  let pool=m.scope==="new"?made:d.drivers.filter(x=>!x.retired);
+  if(m.shown&&m.scope!=="new")pool=pool.filter(x=>!f||(x.name+" "+x.team+" "+x.num+" "+x.make).toLowerCase().includes(f));
+  if(!pool.length){toast("Nothing to fill in. Add new entries or choose existing ones");return "nr"}
+  const r=rndCore(d,pool,m);
+  touch(docId(d.series,d.year));ui.modal=null;renderModal();ui.filter="";
+  toast((n?"Added "+n+" new entr"+(n===1?"y":"ies")+". ":"")+"Filled in "+[r.nn&&r.nn+" number"+(r.nn===1?"":"s"),r.nt&&r.nt+" team name"+(r.nt===1?"":"s"),r.nm&&r.nm+" make"+(r.nm===1?"":"s"),r.ns&&r.ns+" sponsor"+(r.ns===1?"":"s")].filter(Boolean).join(", ")+(r.noNum?". "+r.noNum+" had no number left (0-99 are all taken)":""));
+  return "ok"}
+function modalRnd(){const m=ui.modal,d=cur();
+  const cb=(k,l)=>`<label class="row" style="gap:6px"><input type="checkbox" class="chk" data-rnd="${k}" ${m[k]?"checked":""}> <span class="small">${l}</span></label>`;
+  return `<div class="dlg" role="dialog" aria-label="Random roster entries" data-s="${ui.series}" style="max-width:520px"><header><h3>Random roster entries</h3><span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>
+  <div class="body" style="display:flex;flex-direction:column;gap:12px">
+    <div class="help">Fill in car numbers (0 to 99, no repeats), team names, makes and sponsors with made-up ones. You can also add brand new entries, which come with a random driver name, age and nationality.</div>
+    <div class="row" style="gap:12px;flex-wrap:wrap"><label class="fld">New entries to add<input type="number" class="w-s" min="0" max="100" data-rnd="n" value="${esc(m.n)}"></label>
+      <label class="fld">Cars per team<input type="number" class="w-s" min="1" max="10" data-rnd="size" value="${esc(m.size)}"></label>
+      <label class="fld">Sponsors<select data-rnd="sp"><option value="fict" ${m.sp==="fict"?"selected":""}>Fictional</option><option value="real" ${m.sp==="real"?"selected":""}>Real</option><option value="mix" ${m.sp==="mix"?"selected":""}>Real and fictional</option></select></label>
+      <label class="fld">Fill in<select data-rnd="scope"><option value="new" ${m.scope==="new"?"selected":""}>New entries only</option><option value="blank" ${m.scope==="blank"?"selected":""}>Blank fields on the whole roster</option><option value="all" ${m.scope==="all"?"selected":""}>Replace everything on the whole roster</option></select></label></div>
+    ${cb("shown","Only the rows shown by the roster filter (when changing existing entries)")}${cb("fNum","Car numbers (0 to 99)")}${cb("fTeam","Team names")}${cb("fMake","Makes (cars on one team share a make)")}${cb("fSponsor","Sponsors")}
+    <div class="small muted">Currently ${d.drivers.length} entr${d.drivers.length===1?"y":"ies"} on this roster. "Replace everything" overwrites the numbers, teams, makes and sponsors you have ticked for every driver.</div>
+  </div>
+  <footer><span class="sp"></span><button class="btn pri" data-act="rndApply">Create</button></footer></div>`}
 function vRoster(d){
   const f=ui.filter.toLowerCase();
   const list=d.drivers.filter(x=>!f||(x.name+" "+x.team+" "+x.num+" "+x.make).toLowerCase().includes(f));
@@ -2052,10 +2113,10 @@ function vRoster(d){
     <td><input type="checkbox" class="chk" data-ed="drv" data-id="${x.id}" data-k="pf" ${x.pf?"checked":""} aria-label="Runs for points"></td>
     <td><input type="checkbox" class="chk" data-ed="drv" data-id="${x.id}" data-k="rookie" ${x.rookie?"checked":""} aria-label="Rookie"></td>
     <td><input type="checkbox" class="chk" data-ed="drv" data-id="${x.id}" data-k="charter" ${x.charter?"checked":""} aria-label="Charter"></td>
-    <td><button class="btn sm" data-act="drv" data-id="${x.id}">Card</button> <button class="btn sm" data-act="mergeOpen" data-id="${x.id}" title="Merge into another driver, for example to fix a misspelled name">Merge</button> <button class="btn sm danger" data-act="deldrv" data-id="${x.id}" data-confirm="1">✕</button></td></tr>`).join("");
+    <td><button class="btn sm" data-act="drv" data-id="${x.id}">Card</button> <button class="btn sm" data-act="rndRow" data-id="${x.id}" title="Randomize this entry's number, team, make and sponsor" aria-label="Randomize entry for ${esc(x.name)}">🎲</button> <button class="btn sm" data-act="mergeOpen" data-id="${x.id}" title="Merge into another driver, for example to fix a misspelled name">Merge</button> <button class="btn sm danger" data-act="deldrv" data-id="${x.id}" data-confirm="1">✕</button></td></tr>`).join("");
   return `<div class="row"><h2>${esc(d.name)} Roster · ${d.drivers.length}</h2><span class="sp"></span>
     <input type="text" id="filter" placeholder="Filter by name, team, #" value="${esc(ui.filter)}" style="width:210px">
-    ${d.drivers.length?`<button class="btn danger" data-act="clearRoster" data-confirm="1" title="Removes every driver. Race results are removed too, since they belong to those drivers.">${d.races.some(r=>r.done)?"Clear roster and results":"Clear roster"}</button>`:""}<datalist id="rosPick">${rosPeople(d).map(e=>`<option value="${esc(e.name)}">`).join("")}</datalist><button class="btn" data-act="adddrv" title="Add an empty row. Type a name in it, or pick an existing driver from the suggestions.">+ Add driver</button><button class="btn" data-act="pickDrv" title="Tick several existing drivers to add at once">Pick several…</button><button class="btn" data-act="carPick">Import .car files</button><input type="file" id="carFile" accept=".car" multiple hidden></div>
+    ${d.drivers.length?`<button class="btn danger" data-act="clearRoster" data-confirm="1" title="Removes every driver. Race results are removed too, since they belong to those drivers.">${d.races.some(r=>r.done)?"Clear roster and results":"Clear roster"}</button>`:""}<datalist id="rosPick">${rosPeople(d).map(e=>`<option value="${esc(e.name)}">`).join("")}</datalist><button class="btn" data-act="adddrv" title="Add an empty row. Type a name in it, or pick an existing driver from the suggestions.">+ Add driver</button><button class="btn" data-act="rndOpen" title="Fill in car numbers, team names, makes and sponsors with random ones, or add random entries">Random entries</button><button class="btn" data-act="pickDrv" title="Tick several existing drivers to add at once">Pick several…</button><button class="btn" data-act="carPick">Import .car files</button><input type="file" id="carFile" accept=".car" multiple hidden></div>
     ${emptyHint(d)}
     <div class="card tw">${list.length?`<table><thead><tr>${[["num","#"],["name","Driver"],["age","Age"],["team","Team"],["make","Make"]].concat(clsOn(d)?[["cls","Class"]]:[],[["sponsor","Sponsor"],["pf","Points"],["rookie","Rookie"],["charter","Charter"]]).map(([c,n])=>`<th class="s ${ui.rosSort===c?"on":""}" data-act="sortRos" data-v="${c}" ${c==="pf"?'title="Counts in the driver standings"':c==="charter"?'title="Charter cars are always in simulated races and qualifying"':""}>${n}${ui.rosSort===c?(ui.rosDir>0?" ▲":" ▼"):""}</th>`).join("")}<th></th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty">No drivers yet.</div>'}</div>
     <p class="small muted">“Charter” cars are always in simulated races and qualifying (you can turn this off in the simulate box). “Points” marks drivers who are running for the championship. Part-timers can stay unchecked and still get results and stats. Edits save automatically.</p>`;
@@ -3305,7 +3366,7 @@ function modalDriver(){
   const serOpts=[...new Map(allD.map(dd=>[dd.series,dd.name])).entries()];
   const yrs=sDocs.map(dd=>{const dxA=dd.drivers.filter(same),dx=dxA[0],dxs=dx?act(dd,dxA):[];if(!dx)return "";const z=agg([dd],(a,b)=>b.id).get(dx.id);
     const ar=avgRate(dx,"d"),sr=standings(dd).rows.filter(r=>r.pf!==false),ix=dxs.every(q=>q.pf===false)?-1:sr.findIndex(r=>r.id===dx.id),pos=ix>=0&&z.starts>0?ix+1:null,mk=dd.series+"|"+dd.year,col=!!(m0.cl&&m0.cl[mk]),multi=dxs.length>1;return `<tr ${multi?`class="tog" style="cursor:pointer" data-act="carsTog" data-k="${mk}" title="Click to ${col?"show":"hide"} each car"`:""}><td>${multi?(col?"▸ ":"▾ "):""}${dd.year}</td>${multiH?`<td>${esc(dd.name)}</td>`:""}<td class="n">${joinU(dxs.map(q=>q.num)).map(v=>`<span class="car">${esc(v)}</span>`).join(" ")||'<span class="car"></span>'}</td><td class="n">${(dxs.find(q=>q.age!==""&&q.age!=null)||{}).age??"–"}</td><td>${esc(joinU(dxs.map(q=>q.team)).join(" / "))}</td><td class="n">${pos?"<b>"+pos+"</b>":"–"}</td><td class="n">${z.starts}</td><td class="n">${z.wins}</td><td class="n">${z.poles}</td><td class="n">${z.t5}</td><td class="n">${z.t10}</td><td class="n">${z.led}</td><td class="n">${z.avgF!=null?fmt(z.avgF):"–"}</td><td class="n">${z.pts}</td><td class="n">${ar==null?"–":f1(ar)}</td></tr>`+(multi&&!col?(()=>{const rm=agg([dd],(q,w)=>w.id,true);return dxs.map(q=>{const y=rm.get(q.id);if(!y)return "";const qr=avgRate(q,"d");return `<tr class="sub muted"><td></td>${multiH?"<td></td>":""}<td class="n"><span class="car">${esc(q.num)}</span></td><td></td><td>↳ ${esc(q.team||"")}</td><td class="n">–</td><td class="n">${y.starts}</td><td class="n">${y.wins}</td><td class="n">${y.poles}</td><td class="n">${y.t5}</td><td class="n">${y.t10}</td><td class="n">${y.led}</td><td class="n">${y.avgF!=null?fmt(y.avgF):"–"}</td><td class="n">${y.pts}</td><td class="n">${qr==null?"–":f1(qr)}</td></tr>`}).join("")})():"")}).join("");
-  return `<div class="dlg" role="dialog" aria-label="Driver card" data-s="${ui.series}"><header>${photoOf(dr.name)?`<img class="pic lg" src="${photoOf(dr.name)}" alt="">`:""}<span class="car" style="font-size:22px">${esc(joinU(act(d,d.drivers.filter(same)).map(q=>q.num)).join("/")||dr.num)}</span><h3>${esc(dr.name)}</h3><span class="muted">${esc(joinU(act(d,d.drivers.filter(same)).map(q=>q.team)).join(" / "))} ${joinU(act(d,d.drivers.filter(same)).map(q=>q.make)).length?"· "+esc(joinU(act(d,d.drivers.filter(same)).map(q=>q.make)).join(" / ")):""}</span>${dr.nat?natLink(dr.nat):""}<span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>
+  return `<div class="dlg" role="dialog" aria-label="Driver card" data-s="${ui.series}"><header>${photoOf(dr.name)?`<img class="pic lg" src="${photoOf(dr.name)}" alt="">`:""}<span class="car" style="font-size:22px">${esc(joinU(act(d,d.drivers.filter(same)).map(q=>q.num)).join("/")||dr.num)}</span><h3>${esc(dr.name)}</h3><span class="muted">${esc(joinU(act(d,d.drivers.filter(same)).map(q=>q.team)).join(" / "))} ${joinU(act(d,d.drivers.filter(same)).map(q=>q.make)).length?"· "+esc(joinU(act(d,d.drivers.filter(same)).map(q=>q.make)).join(" / ")):""}</span>${dr.nat?natLink(dr.nat):""}${(()=>{const ok=v=>v!==""&&v!=null&&!isNaN(v),k=phKey(dr.name);let by=ok(dr.age)?d.year-(+dr.age):null;if(by==null)Object.values(docs).forEach(o=>{if(by!=null||!o||!o.drivers)return;const z=o.drivers.find(q=>phKey(q.name)===k&&ok(q.age));if(z)by=o.year-(+z.age)});return by!=null&&by>1800&&by<=d.year?`<span class="muted" title="Worked out from the driver's age">Born ${by}</span>`:""})()}<span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>
   <div class="body"><div class="row" style="gap:12px;margin-bottom:12px"><label class="fld">Series<select data-tf="sf"><option value="all">All series</option>${serOpts.map(([k,n])=>`<option value="${k}" ${sf===k?"selected":""}>${esc(n)}</option>`).join("")}</select></label>
     <label class="fld">Season<select data-tf="yf"><option value="all" ${yf==="all"?"selected":""}>All seasons</option>${yrsL.map(y=>`<option value="${y}" ${yf===y?"selected":""}>${y}</option>`).join("")}</select></label></div>
   <div class="grid2"><div><h3>Driver ratings <span class="muted" style="font-size:15px">avg ${avgRate(dr,"d")==null?"–":f1(avgRate(dr,"d"))}</span></h3>${RATEV(d).filter(r=>r[2]==="d").map(([c,n])=>{const v=rg(dr,c);return `<div class="rt"><span>${n}</span><i><b style="margin-left:${v?v.a:0}%;width:${v?Math.max(v.b-v.a,1):0}%"></b></i><span class="n">${rtxt(v)}</span></div>`}).join("")}</div>
@@ -3318,7 +3379,7 @@ function renderModal(){_tc=null;withHidden(renderModal0)}
 function renderModal0(){
   const el=$("#modal");
   if(!ui.modal){el.innerHTML="";return}
-  el.innerHTML=ui.modal.type==="nats"?modalNats():ui.modal.type==="tnats"?modalTeamNats():ui.modal.type==="homes"?modalHomes():ui.modal.type==="photos"?modalPhotos():ui.modal.type==="tkimp"?modalTkImp():ui.modal.type==="simseason"?modalSimSeason():ui.modal.type==="help"?modalHelp():ui.modal.type==="numprof"?modalNum():ui.modal.type==="bulk"?modalBulk():ui.modal.type==="rbulk"?modalRBulk():ui.modal.type==="lineup"?modalLineup():ui.modal.type==="dlu"?modalDlu():ui.modal.type==="ages"?modalAges():ui.modal.type==="tmr"?modalTeamRatings():ui.modal.type==="bld"?modalBuild():ui.modal.type==="merge"?modalMerge():ui.modal.type==="saves"?modalSaves():ui.modal.type==="sugg"?modalSugg():ui.modal.type==="race"?modalRace():ui.modal.type==="team"?modalTeam():ui.modal.type==="country"?modalCountry():ui.modal.type==="points"?modalPoints():ui.modal.type==="rlook"?modalRLook():ui.modal.type==="gen"?modalGen():ui.modal.type==="track"?modalTrack():ui.modal.type==="gfx"?modalGfx():ui.modal.type==="pickdrv"?modalPickDrv():ui.modal.type==="paysal"?modalPaySal():ui.modal.type==="fa"?modalFA():modalDriver();
+  el.innerHTML=ui.modal.type==="nats"?modalNats():ui.modal.type==="tnats"?modalTeamNats():ui.modal.type==="homes"?modalHomes():ui.modal.type==="photos"?modalPhotos():ui.modal.type==="tkimp"?modalTkImp():ui.modal.type==="simseason"?modalSimSeason():ui.modal.type==="help"?modalHelp():ui.modal.type==="numprof"?modalNum():ui.modal.type==="bulk"?modalBulk():ui.modal.type==="rbulk"?modalRBulk():ui.modal.type==="lineup"?modalLineup():ui.modal.type==="dlu"?modalDlu():ui.modal.type==="ages"?modalAges():ui.modal.type==="tmr"?modalTeamRatings():ui.modal.type==="bld"?modalBuild():ui.modal.type==="merge"?modalMerge():ui.modal.type==="saves"?modalSaves():ui.modal.type==="sugg"?modalSugg():ui.modal.type==="race"?modalRace():ui.modal.type==="team"?modalTeam():ui.modal.type==="country"?modalCountry():ui.modal.type==="points"?modalPoints():ui.modal.type==="rlook"?modalRLook():ui.modal.type==="gen"?modalGen():ui.modal.type==="track"?modalTrack():ui.modal.type==="gfx"?modalGfx():ui.modal.type==="pickdrv"?modalPickDrv():ui.modal.type==="paysal"?modalPaySal():ui.modal.type==="fa"?modalFA():ui.modal.type==="rnd"?modalRnd():modalDriver();
   if(ui.modal.type==="gfx")gfxDraw();
 }
 function openRace(id,exh){
@@ -3754,6 +3815,11 @@ const ACT={
     touch(docId(d.series,d.year));ui.modal=null;ui.view="exhib";renderModal();
     toast("Created "+(m.n1||"Duel 1")+" and "+(m.n2||"Duel 2")+(rc?" and saved qualifying to "+(rc.name||"the race"):"")+(added?", "+added+" driver"+(added===1?"":"s")+" added to the roster":""))},
   rosAdd:()=>{const i=$("#rosAdd"),v=i?i.value:"";if(!v.trim()){toast("Type a driver name first");return "nr"}rosAddNames(cur(),[v],true);ui.filter=""},
+  undo:()=>{undoDo();return "nr"},
+  redo:()=>{redoDo();return "nr"},
+  rndOpen:()=>{ui.modal={type:"rnd",n:0,size:1,scope:"blank",sp:ui.rndSp||"fict",fNum:true,fTeam:true,fMake:true,fSponsor:true};renderModal();return "nr"},
+  rndRow:b=>{const d=cur(),x=drvOf(d,b.dataset.id);if(!x)return "nr";rndCore(d,[x],{fNum:true,fTeam:true,fMake:true,fSponsor:true,size:1,scope:"all",sp:ui.rndSp||"fict"});touch(docId(d.series,d.year));toast("Randomized the number, team, make and sponsor")},
+  rndApply:()=>{const r=rndApply();if(r==="ok")render();return "nr"},
   pickDrv:()=>{ui.modal={type:"pickdrv",q:"",sel:{},copy:true};renderModal();return "nr"},
   pkAll:()=>{const m=ui.modal,q=(m.q||"").trim().toLowerCase();rosPeople(cur()).filter(e=>!q||(e.name+" "+(e.x.team||"")+" "+(e.x.num||"")).toLowerCase().includes(q)).forEach(e=>m.sel[e.k]=true);renderModal();return "nr"},
   pkNone:()=>{ui.modal.sel={};renderModal();return "nr"},
@@ -3941,6 +4007,9 @@ const ACT={
   drvMgr:()=>{ui.drvMgr=!ui.drvMgr},
   mgAdd:()=>{mgAddDriver();return "nr"},
   mgAddRand:()=>{mgAddRandom();return "nr"},
+  mgDel:b=>{const tr=b.closest("tr");if(!tr)return "nr";const name=tr.dataset.n,k=phKey(name);let rows=0;
+    Object.keys(docs).forEach(did=>{const dd=docs[did];if(!dd||!dd.drivers)return;const r0=rows,f0=(dd.freeAgents||[]).length;dd.drivers.forEach(z=>{if(phKey(z.name)===k){faVacate(dd,z,true);rows++}});if(dd.freeAgents)dd.freeAgents=dd.freeAgents.filter(z=>phKey(z.name)!==k);if(rows!==r0||(dd.freeAgents||[]).length!==f0)touch(did)});
+    if(PH.has(k))phSave(name,null);toast("Deleted "+name+(rows?". Their "+rows+" roster entr"+(rows===1?"y was":"ies were")+" kept as open cars":""))},
   mgDice:b=>{const tr=b.closest("tr"),q=k=>((tr.querySelector('[data-mg="'+k+'"]')||{}).value||"").trim();mgRandOne({name:tr.dataset.n,year:+tr.dataset.y,status:tr.dataset.st,nat:natNorm(q("nat")),home:q("home"),age:q("age")},b.dataset.f,false)},
   mgRand:b=>{const f=b.dataset.f,blank=ui.mgBlank!==false&&f!=="name";let n=0;DRVL.slice().forEach(e=>{n+=mgRandOne(Object.assign({},e),f,blank)});toast(n?"Randomized "+n+" driver"+(n===1?"":"s"):"Nothing to change"+(blank?" (everything shown already has a value)":""))},
   sortRos:b=>{const c=b.dataset.v;if(ui.rosSort===c)ui.rosDir*=-1;else{ui.rosSort=c;ui.rosDir=(c==="pf"||c==="rookie"||c==="charter")?-1:1}},
@@ -4100,6 +4169,7 @@ document.addEventListener("click",e=>{
 });
 $("#modal").addEventListener("click",e=>{if(e.target.id==="modal"){ui.modal=null;renderModal()}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&ui.modal){ui.modal=null;renderModal()}
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&/^[zy]$/i.test(e.key)){const t=e.target,tg=t&&t.tagName;if(!(tg==="INPUT"||tg==="TEXTAREA"||tg==="SELECT"||(t&&t.isContentEditable))){e.preventDefault();if(e.key.toLowerCase()==="y"||e.shiftKey)redoDo();else undoDo();return}}
   if((e.key==="Enter"||e.key===" ")&&e.target&&e.target.dataset&&e.target.dataset.act==="payFold"){e.preventDefault();ACT.payFold(e.target);render()}
   if(e.key==="Enter"&&e.target&&/^mgNew(Name|Nat|Age|Home)$/.test(e.target.id)){e.preventDefault();mgAddDriver();return}
   if(e.key==="Enter"&&e.target&&e.target.id==="rosAdd"){e.preventDefault();const d=cur(),v=e.target.value;if(!v.trim())return;rosAddNames(d,[v],true);ui.filter="";render()}});
@@ -4217,6 +4287,7 @@ document.addEventListener("change",e=>{
   if(t.dataset.lkf&&ui.modal&&ui.modal.type&&ui.modal.status!=="running"){const f=ui.modal.flt=ui.modal.flt||{series:"all",st:"all",have:"all"};f[t.dataset.lkf]=t.value;setTimeout(renderModal,0);return}
   if(t.dataset.pk&&ui.modal&&ui.modal.type==="pickdrv"){const m=ui.modal,k=t.dataset.pk;if(k==="copy")m.copy=t.checked;else if(t.checked)m.sel[k]=true;else delete m.sel[k];setTimeout(renderModal,0);return}
   if(t.dataset.pay&&d){const k=t.dataset.pay;if(k==="raise"){ui.payRaise=t.value;setTimeout(render,0);return}const v=parseMoney(t.value);if(isNaN(v)){toast("Enter an amount like 2500000, 2.5m or 850k");t.value=moneyFull((payCfg(d))[k]);return}d.settings.pay=Object.assign(payCfg(d),{[k]:v});touch(docId(d.series,d.year));setTimeout(render,0);return}
+  if(t.dataset.rnd&&ui.modal&&ui.modal.type==="rnd"){const k=t.dataset.rnd;ui.modal[k]=t.type==="checkbox"?t.checked:t.value;if(k==="sp")ui.rndSp=t.value;if(k==="n"&&+t.value>0&&ui.modal.scope==="blank"){ui.modal.scope="new";const sc=document.querySelector("[data-rnd=scope]");if(sc)sc.value="new"}return}
   if(t.dataset.fa==="ser"&&ui.modal&&ui.modal.type==="fa"){ui.modal.ser=t.value;if(t.value!=="all"&&t.value!==d.series)ui.modal.other=true;setTimeout(renderModal,0);return}
   if((t.dataset.fa==="prev"||t.dataset.fa==="other")&&ui.modal&&ui.modal.type==="fa"){ui.modal[t.dataset.fa]=t.checked;setTimeout(renderModal,0);return}
   if(t.dataset.fasign&&ui.modal&&ui.modal.type==="fa"&&d){const slot=drvOf(d,t.dataset.fasign),f=faPool(d,ui.modal.prev,ui.modal.other,ui.modal.ser).find(z=>z.key===t.value);if(slot&&f){const m=ui.modal;faLog=[];faSign(d,slot,f,faScale(d),false);m.log=(m.log||[]).concat(faLog);faLog=null;touch(docId(d.series,d.year));toast("Signed "+f.name);setTimeout(()=>{render();renderModal()},0)}return}
