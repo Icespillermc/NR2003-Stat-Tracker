@@ -182,10 +182,11 @@ let SERIES=DEFK.map(k=>[k,DEFN[k]]);
 const PALETTE=["#8e44ad","#c0392b","#16a085","#d68910","#2c3e50","#e84393","#0984e3","#6ab04c"];
 function refreshSeries(){
   const by=new Map();
-  Object.values(docs).forEach(d=>{if(!d||!d.series)return;let e=by.get(d.series);if(!e){e={k:d.series,ord:d.ord||0,y:-1,name:DEFN[d.series]||d.series};by.set(d.series,e)}
+  Object.values(docs).forEach(d=>{if(!d||!d.series)return;let e=by.get(d.series);if(!e){e={k:d.series,ord:d.ord||0,uo:0,y:-1,name:DEFN[d.series]||d.series};by.set(d.series,e)}
+    if(d.uord>0&&(!e.uo||d.uord<e.uo))e.uo=d.uord;
     if(d.ord&&(!e.ord||d.ord<e.ord))e.ord=d.ord;if(d.year>=e.y&&d.name){e.y=d.year;e.name=d.name}});
   if(!by.size)return;
-  const arr=[...by.values()].sort((a,b)=>{const ia=DEFK.indexOf(a.k),ib=DEFK.indexOf(b.k);if(ia>=0||ib>=0)return (ia<0?99:ia)-(ib<0?99:ib);return (a.ord-b.ord)||a.k.localeCompare(b.k)});
+  const arr=[...by.values()].sort((a,b)=>{if(a.uo&&b.uo)return a.uo-b.uo;if(a.uo||b.uo)return a.uo?-1:1;const ia=DEFK.indexOf(a.k),ib=DEFK.indexOf(b.k);if(ia>=0||ib>=0)return (ia<0?99:ia)-(ib<0?99:ib);return (a.ord-b.ord)||a.k.localeCompare(b.k)});
   SERIES=arr.map(e=>[e.k,e.name]);
 }
 const codesOf=k=>{const dd=docsFor(k).find(x=>x.code);return dd?String(dd.code).split(/[\s,;]+/).filter(Boolean):[]};
@@ -2774,7 +2775,7 @@ function vSetup(d){
   </section>
   <section class="card pad sect" id="seriesSec"><h3>Series</h3>
     <div class="small muted">Every season keeps the same set of series. Adding a series creates it in every season you have. Importing a results file puts it in the series you have open, unless the file name has NCS, NBS or NTS in it.</div>
-    <div class="tw"><table><thead><tr><th>Series</th><th></th></tr></thead><tbody>${SERIES.map(([k,n])=>`<tr><td class="name"><b>${esc((docs[docId(k,d.year)]||{}).name||n)}</b></td><td>${SERIES.length>1?`<button class="btn sm danger" data-act="delSeries" data-k="${k}" data-confirm="1">Delete</button>`:""}</td></tr>`).join("")}</tbody></table></div>
+    <div class="tw"><table><thead><tr><th>Series</th><th>Order</th><th></th></tr></thead><tbody>${SERIES.map(([k,n],i)=>`<tr><td class="name"><b>${esc((docs[docId(k,d.year)]||{}).name||n)}</b></td><td><button class="btn sm" data-act="serMove" data-k="${k}" data-v="-1" ${i===0?"disabled":""} aria-label="Move ${esc(n)} up" title="Move up">▲</button> <button class="btn sm" data-act="serMove" data-k="${k}" data-v="1" ${i===SERIES.length-1?"disabled":""} aria-label="Move ${esc(n)} down" title="Move down">▼</button></td><td>${SERIES.length>1?`<button class="btn sm danger" data-act="delSeries" data-k="${k}" data-confirm="1">Delete</button>`:""}</td></tr>`).join("")}</tbody></table></div>
     <div class="row"><label class="fld">New series name<input type="text" id="serName" placeholder="e.g. ARCA" style="width:180px"></label>
       <label class="fld">Color<input type="color" id="serColor" value="${PALETTE[SERIES.length%PALETTE.length]}" style="width:78px;height:38px;padding:2px"></label>
       <button class="btn pri" data-act="addSeries">Add series</button></div></section>
@@ -3971,6 +3972,8 @@ const ACT={
       if(ch)n++});
     touch(docId(tgt.series,tgt.year));ui.modal=null;renderModal();toast(n+" driver"+(n===1?"":"s")+" updated in "+tgt.year+(miss?" ("+miss+" not found by name)":""))},
   goSeries:()=>{ui.view="setup";setTimeout(()=>{const e=document.getElementById("seriesSec");if(e)e.scrollIntoView({block:"start"})},50)},
+  serMove:b=>{const keys=SERIES.map(z=>z[0]),i=keys.indexOf(b.dataset.k),j=i+(+b.dataset.v);if(i<0||j<0||j>=keys.length)return "nr";[keys[i],keys[j]]=[keys[j],keys[i]];
+    Object.keys(docs).forEach(id=>{const dd=docs[id];if(!dd||!dd.series)return;const o=keys.indexOf(dd.series)+1;if(o>0&&dd.uord!==o){dd.uord=o;touch(id)}});refreshSeries()},
   addSeries:()=>{
     const name=($("#serName").value||"").trim();if(!name){toast("Enter a series name");return "nr"}
     let key=name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"")||"series";
