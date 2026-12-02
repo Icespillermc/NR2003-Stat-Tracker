@@ -279,9 +279,11 @@ const stg=d=>{const g=d.settings.stages||{};return {on:!!g.on,count:g.count||2,p
 const UP_KEY="nr_ptpresets";
 const loadUP=()=>{try{const a=JSON.parse(localStorage.getItem(UP_KEY));return Array.isArray(a)?a:[]}catch(e){return[]}};
 const saveUP=a=>{try{localStorage.setItem(UP_KEY,JSON.stringify(a));return true}catch(e){return false}};
-const ptKind=k=>k==="stagePts"||k==="duelPts"?"stage":k==="qpts"?"qual":"table";
+const ptKind=k=>k==="stagePts"||k==="duelPts"?"stage":k==="qpts"?"qual":k==="sprint"?"sprint":"table";
+const SPRESETS={f1:["F1 sprint (8, 7, 6, 5, 4, 3, 2, 1)",[8,7,6,5,4,3,2,1]],t10:["Top 10 (10, 9 … 1)",[10,9,8,7,6,5,4,3,2,1]],t3:["Top 3 (3, 2, 1)",[3,2,1]],half:["Half of a 25-point win (13, 11, 10 … 1)",[13,11,10,9,8,7,6,5,4,3,2,1]]};
+const sprT=d=>{const a=d.settings&&d.settings.sprint;return a&&a.length?a:SPRESETS.f1[1]};
 const userP=kind=>{const o={};loadUP().filter(p=>p&&p.kind===kind&&Array.isArray(p.pts)).forEach(p=>{o["u:"+p.n]=[p.n+" (saved)",p.pts]});return o};
-const presetsFor=k=>Object.assign({},ptKind(k)==="stage"?STAGE_PRESETS:ptKind(k)==="qual"?QPRESETS:PRESETS,userP(ptKind(k)));
+const presetsFor=k=>Object.assign({},ptKind(k)==="stage"?STAGE_PRESETS:ptKind(k)==="qual"?QPRESETS:ptKind(k)==="sprint"?SPRESETS:PRESETS,userP(ptKind(k)));
 const qrCfg=d=>{const q=d.settings.qrd||{},n=Math.max(2,Math.min(6,Math.round(+q.rounds)||3)),sz=[];for(let i=0;i<n;i++)sz.push(Math.max(0,Math.round(+(q.sizes||[])[i])||0));return {on:!!q.on,n,sz}};
 const qrOf=(c,p)=>{let r=0;for(let k=1;k<c.n;k++)if(c.sz[k]>0&&p<=c.sz[k])r=k;return r};
 const qrLab=(c,rd)=>rd===c.n-1?"Final round":"Out in round "+(rd+1);
@@ -321,6 +323,10 @@ function qpRow(d){const arr=d.settings.qpts,has=arr&&arr.length,pr=has?presetOf(
     <div class="row"><select data-ed="preset" data-k="qpts" aria-label="Qualifying points system"><option value="none" ${pr==="none"?"selected":""}>None</option>${Object.keys(P).map(k=>`<option value="${esc(k)}" ${pr===k?"selected":""}>${esc(P[k][0])}</option>`).join("")}<option value="custom" ${pr==="custom"?"selected":""}>Custom</option></select>
     <button class="btn" data-act="ptsEdit" data-k="qpts">Edit positions…</button></div></div>`;
 }
+function sprRow(d){const arr=d.settings.sprint,has=arr&&arr.length,pr=has?presetOf(arr,false,"sprint"):"f1",P=presetsFor("sprint");
+  return `<div class="row" style="justify-content:space-between;padding-top:4px"><div><b>Points for sprint races</b><div class="small muted">${esc(tableSummary(sprT(d)))}${has?"":" (default)"}</div></div>
+    <div class="row"><select data-ed="preset" data-k="sprint" aria-label="Sprint points system">${Object.keys(P).map(k=>`<option value="${esc(k)}" ${pr===k?"selected":""}>${esc(P[k][0])}</option>`).join("")}<option value="custom" ${pr==="custom"?"selected":""}>Custom</option></select>
+    <button class="btn" data-act="ptsEdit" data-k="sprint">Edit positions…</button></div></div>`}
 function pointsRow(d,key,label,allowSame){
   const arr=d.settings[key],pr=presetOf(arr,allowSame);
   return `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:10px"><div><b>${label}</b><div class="small muted">${arr&&arr.length?esc(tableSummary(arr)):"Same table as the regular season"}</div></div>
@@ -329,7 +335,7 @@ function pointsRow(d,key,label,allowSame){
 }
 function modalPoints(){
   const d=cur(),key=ui.modal.key,arr=d.settings[key];if(!arr)return "";
-  const label=key==="stagePts"?"Stage finishes":key==="duelPts"?"Duel finishes":key==="qpts"?"Qualifying positions":key==="tablePost"?"Chase / playoff races":"Regular season";
+  const label=key==="stagePts"?"Stage finishes":key==="duelPts"?"Duel finishes":key==="qpts"?"Qualifying positions":key==="sprint"?"Sprint races":key==="tablePost"?"Chase / playoff races":"Regular season";
   const rows=arr.map((v,i)=>`<tr><td class="rank">${ord(i+1)}</td><td><input type="number" class="w-s" data-pt="${i}" value="${v}" aria-label="${ord(i+1)} place points"></td></tr>`).join("");
   return `<div class="dlg" role="dialog" aria-label="Points per finish" data-s="${ui.series}" style="max-width:520px"><header><h3>Points per finish</h3><span class="muted">${label} · ${d.year}</span><span class="sp"></span><button class="btn sm" data-act="close">Done</button></header>
   <div class="body"><div class="row" style="margin-bottom:10px"><label class="fld">Start from a preset<select data-ptpreset style="width:260px"><option value="">Choose…</option>${Object.keys(presetsFor(key)).map(k=>`<option value="${esc(k)}">${esc(presetsFor(key)[k][0])}</option>`).join("")}</select></label>
@@ -600,19 +606,19 @@ function viewDoc(d,mode){
 /* Finishers past the end of the table score nothing, so a top-10 system like F1 pays only 10 places. A table that already pays 40+ places keeps paying its last value to any extra cars, as the NASCAR tables always have. */
 const tblPts=(t,f)=>t[f-1]!=null?(+t[f-1]||0):(t.length>=40?(+t[t.length-1]||0):0);
 function racePoints(d,r,idx){
-  const s=d.settings,t=tableFor(d,idx!=null?idx:d.races.indexOf(r)),res=r.res||[],m=new Map();
-  const cp=clsRes(d,r),Q=x=>cp&&cp.get(x.d)?cp.get(x.d).s:x.s,F=x=>cp&&cp.get(x.d)?cp.get(x.d).f:x.f,qp=r.qpts!=null?r.qpts:s.qpts,maxL=new Map();
+  const s=d.settings,sp=!!r.sprint,t=sp?sprT(d):tableFor(d,idx!=null?idx:d.races.indexOf(r)),res=r.res||[],m=new Map();
+  const cp=clsRes(d,r),Q=x=>cp&&cp.get(x.d)?cp.get(x.d).s:x.s,F=x=>cp&&cp.get(x.d)?cp.get(x.d).f:x.f,qp=sp?null:r.qpts!=null?r.qpts:s.qpts,maxL=new Map();
   res.forEach(x=>{const c=cp&&cp.get(x.d)?cp.get(x.d).c:"";maxL.set(c,Math.max(maxL.get(c)||0,+x.l||0))});
   const sg=stg(d),stp=new Map();
-  if(sg.on&&r.stg)r.stg.forEach(list=>(list||[]).forEach((id,j)=>{if(id&&sg.pts[j])stp.set(id,(stp.get(id)||0)+sg.pts[j])}));
+  if(!sp&&sg.on&&r.stg)r.stg.forEach(list=>(list||[]).forEach((id,j)=>{if(id&&sg.pts[j])stp.set(id,(stp.get(id)||0)+sg.pts[j])}));
   res.forEach(x=>{
     let p=tblPts(t,F(x));
     p+=stp.get(x.d)||0;
     const mlx=maxL.get(cp&&cp.get(x.d)?cp.get(x.d).c:"");
-    if(x.l>0)p+=s.led||0;
+    if(!sp){if(x.l>0)p+=s.led||0;
     if(mlx>0&&x.l===mlx)p+=s.most||0;
     if(Q(x)===1)p+=s.pole||0;
-    if(r.fl&&r.fl.d&&r.fl.d===x.d)p+=s.fl||0;
+    if(r.fl&&r.fl.d&&r.fl.d===x.d)p+=s.fl||0}
     if(qp&&qp.length){const q=Q(x);if(q>0)p+=tblPts(qp,q)}
     if(x.p!=null&&x.p!=="")p=+x.p;
     m.set(x.d,p);
@@ -645,7 +651,8 @@ function agg(list,keyFn,raw){
         const cr=cpr&&cpr.get(x.d),ff=cr?cr.f:x.f,qs=cr?cr.s:x.s;
         const s=get(dr),p=pm.get(x.d)||0;
         s.pts+=p;
-        if(after&&i<after){s.reg+=p;if(ff===1)s.regWins++}else s.post+=p;
+        if(after&&i<after){s.reg+=p;if(ff===1&&!(r.sprint&&!d.settings.sprintStats))s.regWins++}else s.post+=p;
+        if(r.sprint&&!d.settings.sprintStats)return;
         s.starts++;if(ff===1){s.wins++;s.pp+=ppWin(d)}if(ff<=5)s.t5++;if(ff<=10)s.t10++;if(ff<=20)s.t20++;{const tb=tableFor(d,i);if(tb&&tblPts(tb,ff)>0)s.ptf++}
         if(qs===1)s.poles++;
         if(r.fl&&r.fl.d&&r.fl.d===x.d)s.fl++;
@@ -786,7 +793,7 @@ function vSchedule(d){
   const ed=ui.sched,ch=d.settings.chase,pb=PO(d).on?playoffBounds(d):{};
   const nextId=(d.races.find(r=>!r.done)||{}).id;
   const rows=d.races.map((r,i)=>{
-    const div=ch.on&&ch.after&&i===ch.after?`<tr class="div"><td colspan="11">The Chase begins · top ${ch.size}${ch.within>0?" plus anyone within "+ch.within+" points":""}</td></tr>`:(pb[i]?`<tr class="div"><td colspan="10">${esc(pb[i])}</td></tr>`:"");
+    const div=ch.on&&ch.after&&i===ch.after?`<tr class="div"><td colspan="13">The Chase begins · top ${ch.size}${ch.within>0?" plus anyone within "+ch.within+" points":""}</td></tr>`:(pb[i]?`<tr class="div"><td colspan="13">${esc(pb[i])}</td></tr>`:"");
     const grip=`<td class="grip" draggable="true" data-drag="race" data-key="${r.id}" title="Drag to reorder">⠿</td>`;
     if(ed)return div+`<tr data-drop="race" data-key="${r.id}">${grip}<td><input type="number" class="w-s" data-ed="racepos" data-id="${r.id}" value="${i+1}" aria-label="Race number"></td>
       <td><input type="date" class="w-m" data-ed="race" data-id="${r.id}" data-k="date" value="${esc(r.date)}"></td>
@@ -797,15 +804,17 @@ function vSchedule(d){
       <td><input type="number" class="w-s" data-ed="race" data-id="${r.id}" data-k="laps" value="${esc(r.laps||"")}" placeholder="laps"></td>
       <td><input type="number" step="any" class="w-s" data-ed="race" data-id="${r.id}" data-k="dur" value="${esc(r.dur||"")}" placeholder="min" title="Timed race: length in minutes (24 hours = 1440). The simulator works out the laps from the track's lap time. Leave blank for a lap-count race."></td>
       <td title="Crown jewel race"><input type="checkbox" class="chk" data-ed="race" data-id="${r.id}" data-k="crown" ${r.crown?"checked":""} aria-label="Crown jewel race"></td>
+      <td title="Sprint race: pays the sprint points table"><input type="checkbox" class="chk" data-ed="race" data-id="${r.id}" data-k="sprint" ${r.sprint?"checked":""} aria-label="Sprint race"></td>
+      <td style="white-space:nowrap" title="Simulated starting grid. Reverse grid flips the finishing order of the previous race. Set a number to flip only the top that many."><select data-ed="race" data-id="${r.id}" data-k="grid" aria-label="Starting grid"><option value="">Normal</option><option value="rev" ${r.grid==="rev"?"selected":""}>Reverse</option></select> ${r.grid==="rev"?`<input type="number" class="w-s" min="0" data-ed="race" data-id="${r.id}" data-k="revN" value="${esc(r.revN||"")}" placeholder="all" aria-label="Reverse the top N">`:""}</td>
       <td style="white-space:nowrap"><button class="btn sm" data-act="mv" data-id="${r.id}" data-v="-1" aria-label="Move up">↑</button> <button class="btn sm" data-act="mv" data-id="${r.id}" data-v="1" aria-label="Move down">↓</button> <button class="btn sm danger" data-act="delrace" data-id="${r.id}" data-confirm="1">✕</button></td></tr>`;
     const w=r.done?winnerOf(d,r):null;
     return div+`<tr class="${r.done?"done":""} ${r.id===nextId?"next":""}" data-drop="race" data-key="${r.id}">${grip}<td class="n">${i+1}</td><td>${esc(fmtDate(r.date))}</td>
-      <td class="name">${r.crown?'<span class="gem" title="Crown jewel race">◆</span> ':""}<b>${esc(r.name)||'<span class="muted">Unnamed race</span>'}</b></td><td>${trackCell(r.track)}</td>
+      <td class="name">${r.crown?'<span class="gem" title="Crown jewel race">◆</span> ':""}${r.sprint?'<span class="pill" title="Sprint race">Sprint</span> ':""}${r.grid==="rev"?'<span class="pill" title="Reverse starting grid">Rev'+(r.revN>0?" "+esc(r.revN):"")+'</span> ':""}<b>${esc(r.name)||'<span class="muted">Unnamed race</span>'}</b></td><td>${trackCell(r.track)}</td>
       <td>${esc(r.type)}${(r.len||trackLen(r.track))?` <span class="muted">${esc(r.len||trackLen(r.track))} mi</span>`:""}</td><td class="n">${r.dur>0?`<span class="muted" title="Timed race">${fmtDur(r.dur)}</span> `:""}${r.laps?(r.dur>0?"~":"")+esc(r.laps):""}</td>
       <td>${w?carTag(w):""}</td><td>${r.done?carTag(poleOf(d,r)):""}</td>
       <td><button class="btn sm ${r.done?"":"pri"}" data-act="race" data-id="${r.id}">${r.done?"Results":"Enter results"}</button></td></tr>`;
   }).join("");
-  const hd=ed?"<th></th><th>#</th><th>Date</th><th>Race</th><th>Track</th><th>Type</th><th>Miles</th><th>Laps</th><th title='Timed race length in minutes (24 hours = 1440). Leave blank for a lap-count race.'>Time (min)</th><th title='Crown jewel race'>Crown jewel</th><th></th>":"<th></th><th class=n>#</th><th>Date</th><th>Race</th><th>Track</th><th>Type</th><th class=n>Laps</th><th>Winner</th><th>Pole</th><th></th>";
+  const hd=ed?"<th></th><th>#</th><th>Date</th><th>Race</th><th>Track</th><th>Type</th><th>Miles</th><th>Laps</th><th title='Timed race length in minutes (24 hours = 1440). Leave blank for a lap-count race.'>Time (min)</th><th title='Crown jewel race'>Crown jewel</th><th title='Sprint race'>Sprint</th><th title='Starting grid for simulated races'>Grid</th><th></th>":"<th></th><th class=n>#</th><th>Date</th><th>Race</th><th>Track</th><th>Type</th><th class=n>Laps</th><th>Winner</th><th>Pole</th><th></th>";
   return `<div class="row"><h2>${esc(d.name)} Schedule</h2><span class="sp"></span>
     <button class="btn pri" data-act="nrPick">Import NR2003 results</button><button class="btn" data-act="ssOpen" title="Simulate every race on the schedule in one go">Simulate season</button><input type="file" id="nrFile" accept=".html,.htm,text/html" multiple hidden>
     <button class="btn" data-act="genOpen" title="Build a schedule from the tracks in the Tracks tab">Generate schedule</button>
@@ -1825,9 +1834,181 @@ const MG_H={
 "Colombia":"Bogotá, Colombia|Medellín, Colombia|Cali, Colombia|Barranquilla, Colombia".split("|"),
 "Chile":"Santiago, Chile|Valparaíso, Chile|Concepción, Chile".split("|"),
 "Venezuela":"Caracas, Venezuela|Maracaibo, Venezuela|Valencia, Venezuela".split("|")};
+const MG_X={
+"Afghanistan":"Kabul|Kandahar|Herat|Mazar-i-Sharif",
+"Albania":"Tirana|Durrës|Vlorë|Shkodër",
+"Algeria":"Algiers|Oran|Constantine|Annaba",
+"Andorra":"Andorra la Vella|Escaldes-Engordany|Encamp",
+"Angola":"Luanda|Huambo|Lobito|Benguela",
+"Antigua and Barbuda":"St. John's|All Saints|Liberta",
+"Armenia":"Yerevan|Gyumri|Vanadzor",
+"Aruba":"Oranjestad|San Nicolas|Noord",
+"Austria":"Vienna|Graz|Salzburg|Linz|Spielberg|Innsbruck",
+"Azerbaijan":"Baku|Ganja|Sumqayit",
+"Bahamas":"Nassau|Freeport|Marsh Harbour",
+"Bahrain":"Manama|Riffa|Muharraq",
+"Bangladesh":"Dhaka|Chittagong|Khulna|Sylhet",
+"Barbados":"Bridgetown|Speightstown|Oistins",
+"Belarus":"Minsk|Gomel|Brest|Grodno",
+"Belgium":"Brussels|Antwerp|Ghent|Bruges|Spa|Liège",
+"Belize":"Belize City|Belmopan|San Ignacio",
+"Benin":"Cotonou|Porto-Novo|Parakou",
+"Bermuda":"Hamilton|St. George's|Somerset",
+"Bhutan":"Thimphu|Paro|Punakha",
+"Bolivia":"La Paz|Santa Cruz|Cochabamba|Sucre",
+"Bosnia and Herzegovina":"Sarajevo|Banja Luka|Mostar|Tuzla",
+"Botswana":"Gaborone|Francistown|Maun",
+"Brunei":"Bandar Seri Begawan|Kuala Belait|Seria",
+"Bulgaria":"Sofia|Plovdiv|Varna|Burgas",
+"Burkina Faso":"Ouagadougou|Bobo-Dioulasso|Koudougou",
+"Burundi":"Bujumbura|Gitega|Ngozi",
+"Cambodia":"Phnom Penh|Siem Reap|Battambang",
+"Cameroon":"Douala|Yaoundé|Bamenda|Garoua",
+"Cape Verde":"Praia|Mindelo|Santa Maria",
+"Cayman Islands":"George Town|West Bay|Bodden Town",
+"Central African Republic":"Bangui|Bimbo|Berbérati",
+"Chad":"N'Djamena|Moundou|Sarh",
+"China":"Beijing|Shanghai|Shenzhen|Guangzhou|Chengdu|Zhuhai",
+"Comoros":"Moroni|Mutsamudu|Fomboni",
+"Costa Rica":"San José|Alajuela|Cartago|Heredia",
+"Croatia":"Zagreb|Split|Rijeka|Osijek",
+"Cuba":"Havana|Santiago de Cuba|Camagüey|Santa Clara",
+"Curaçao":"Willemstad|Sint Michiel|Westpunt",
+"Cyprus":"Nicosia|Limassol|Larnaca|Paphos",
+"Czech Republic":"Prague|Brno|Ostrava|Plzeň",
+"Democratic Republic of the Congo":"Kinshasa|Lubumbashi|Mbuji-Mayi|Goma",
+"Djibouti":"Djibouti City|Ali Sabieh|Tadjoura",
+"Dominica":"Roseau|Portsmouth|Marigot",
+"Dominican Republic":"Santo Domingo|Santiago|Punta Cana|San Pedro de Macorís",
+"Ecuador":"Quito|Guayaquil|Cuenca|Ambato",
+"Egypt":"Cairo|Alexandria|Giza|Luxor",
+"El Salvador":"San Salvador|Santa Ana|San Miguel",
+"England":"London|Manchester|Birmingham|Liverpool|Leeds|Silverstone|Newcastle|Nottingham",
+"Equatorial Guinea":"Malabo|Bata|Ebebiyín",
+"Eritrea":"Asmara|Keren|Massawa",
+"Estonia":"Tallinn|Tartu|Narva|Pärnu",
+"Eswatini":"Mbabane|Manzini|Lobamba",
+"Ethiopia":"Addis Ababa|Dire Dawa|Mekelle|Hawassa",
+"Fiji":"Suva|Nadi|Lautoka",
+"Gabon":"Libreville|Port-Gentil|Franceville",
+"Gambia":"Banjul|Serekunda|Brikama",
+"Georgia":"Tbilisi|Batumi|Kutaisi",
+"Ghana":"Accra|Kumasi|Tamale|Takoradi",
+"Greece":"Athens|Thessaloniki|Patras|Heraklion",
+"Grenada":"St. George's|Gouyave|Grenville",
+"Guatemala":"Guatemala City|Quetzaltenango|Antigua Guatemala",
+"Guinea":"Conakry|Kankan|Labé",
+"Guyana":"Georgetown|Linden|New Amsterdam",
+"Haiti":"Port-au-Prince|Cap-Haïtien|Gonaïves",
+"Honduras":"Tegucigalpa|San Pedro Sula|La Ceiba",
+"Hong Kong":"Central|Kowloon|Tsuen Wan|Sha Tin",
+"Hungary":"Budapest|Debrecen|Szeged|Mogyoród",
+"Iceland":"Reykjavík|Akureyri|Kópavogur",
+"India":"Mumbai|Delhi|Bangalore|Chennai|Hyderabad|Pune|Kolkata",
+"Indonesia":"Jakarta|Surabaya|Bandung|Medan",
+"Iran":"Tehran|Isfahan|Shiraz|Mashhad",
+"Iraq":"Baghdad|Basra|Erbil|Mosul",
+"Isle of Man":"Douglas|Ramsey|Peel",
+"Israel":"Tel Aviv|Jerusalem|Haifa|Beersheba",
+"Ivory Coast":"Abidjan|Yamoussoukro|Bouaké",
+"Jamaica":"Kingston|Montego Bay|Spanish Town|Ocho Rios",
+"Jersey":"St. Helier|St. Brelade|Gorey",
+"Jordan":"Amman|Zarqa|Irbid|Aqaba",
+"Kazakhstan":"Almaty|Astana|Shymkent",
+"Kenya":"Nairobi|Mombasa|Kisumu|Nakuru",
+"Kuwait":"Kuwait City|Hawalli|Salmiya",
+"Kyrgyzstan":"Bishkek|Osh|Jalal-Abad",
+"Laos":"Vientiane|Luang Prabang|Pakse",
+"Latvia":"Riga|Daugavpils|Liepāja",
+"Lebanon":"Beirut|Tripoli|Sidon",
+"Lesotho":"Maseru|Teyateyaneng|Mafeteng",
+"Liberia":"Monrovia|Gbarnga|Buchanan",
+"Libya":"Tripoli|Benghazi|Misrata",
+"Liechtenstein":"Vaduz|Schaan|Balzers",
+"Lithuania":"Vilnius|Kaunas|Klaipėda",
+"Luxembourg":"Luxembourg City|Esch-sur-Alzette|Differdange",
+"Macau":"Macau|Taipa|Coloane",
+"Madagascar":"Antananarivo|Toamasina|Antsirabe",
+"Malawi":"Lilongwe|Blantyre|Mzuzu",
+"Malaysia":"Kuala Lumpur|Penang|Johor Bahru|Sepang",
+"Maldives":"Malé|Addu City|Fuvahmulah",
+"Mali":"Bamako|Sikasso|Mopti",
+"Malta":"Valletta|Sliema|Birkirkara",
+"Mauritania":"Nouakchott|Nouadhibou|Kiffa",
+"Mauritius":"Port Louis|Curepipe|Vacoas",
+"Moldova":"Chișinău|Bălți|Tiraspol",
+"Monaco":"Monaco|Monte Carlo|La Condamine",
+"Mongolia":"Ulaanbaatar|Erdenet|Darkhan",
+"Montenegro":"Podgorica|Nikšić|Budva",
+"Morocco":"Casablanca|Rabat|Marrakesh|Fez",
+"Mozambique":"Maputo|Beira|Nampula",
+"Myanmar":"Yangon|Mandalay|Naypyidaw",
+"Namibia":"Windhoek|Walvis Bay|Swakopmund",
+"Nepal":"Kathmandu|Pokhara|Lalitpur",
+"Nicaragua":"Managua|León|Granada",
+"Niger":"Niamey|Zinder|Maradi",
+"Nigeria":"Lagos|Abuja|Kano|Ibadan|Port Harcourt",
+"North Korea":"Pyongyang|Hamhung|Chongjin",
+"North Macedonia":"Skopje|Bitola|Ohrid",
+"Northern Ireland":"Belfast|Derry|Lisburn|Newry",
+"Oman":"Muscat|Salalah|Sohar",
+"Pakistan":"Karachi|Lahore|Islamabad|Faisalabad",
+"Palestine":"Ramallah|Gaza|Hebron|Nablus",
+"Panama":"Panama City|Colón|David",
+"Papua New Guinea":"Port Moresby|Lae|Mount Hagen",
+"Paraguay":"Asunción|Ciudad del Este|Encarnación",
+"Peru":"Lima|Arequipa|Cusco|Trujillo",
+"Philippines":"Manila|Quezon City|Cebu City|Davao City",
+"Poland":"Warsaw|Kraków|Wrocław|Poznań|Gdańsk",
+"Portugal":"Lisbon|Porto|Braga|Portimão",
+"Puerto Rico":"San Juan|Ponce|Bayamón|Mayagüez",
+"Qatar":"Doha|Al Rayyan|Lusail",
+"Republic of the Congo":"Brazzaville|Pointe-Noire|Dolisie",
+"Romania":"Bucharest|Cluj-Napoca|Timișoara|Iași",
+"Russia":"Moscow|Saint Petersburg|Kazan|Novosibirsk",
+"Rwanda":"Kigali|Butare|Gisenyi",
+"Saint Lucia":"Castries|Gros Islet|Vieux Fort",
+"San Marino":"San Marino|Serravalle|Borgo Maggiore",
+"Saudi Arabia":"Riyadh|Jeddah|Mecca|Dammam",
+"Scotland":"Glasgow|Edinburgh|Aberdeen|Dundee|Inverness",
+"Senegal":"Dakar|Thiès|Saint-Louis",
+"Serbia":"Belgrade|Novi Sad|Niš",
+"Seychelles":"Victoria|Anse Boileau|Beau Vallon",
+"Sierra Leone":"Freetown|Bo|Kenema",
+"Singapore":"Singapore|Jurong|Woodlands",
+"Slovakia":"Bratislava|Košice|Prešov",
+"Slovenia":"Ljubljana|Maribor|Celje",
+"Somalia":"Mogadishu|Hargeisa|Kismayo",
+"South Korea":"Seoul|Busan|Incheon|Daegu",
+"South Sudan":"Juba|Wau|Malakal",
+"Sri Lanka":"Colombo|Kandy|Galle",
+"Sudan":"Khartoum|Omdurman|Port Sudan",
+"Suriname":"Paramaribo|Lelydorp|Nieuw Nickerie",
+"Syria":"Damascus|Aleppo|Homs",
+"Taiwan":"Taipei|Kaohsiung|Taichung|Tainan",
+"Tajikistan":"Dushanbe|Khujand|Kulob",
+"Tanzania":"Dar es Salaam|Dodoma|Arusha|Mwanza",
+"Thailand":"Bangkok|Chiang Mai|Phuket|Buriram",
+"Togo":"Lomé|Sokodé|Kara",
+"Trinidad and Tobago":"Port of Spain|San Fernando|Chaguanas",
+"Tunisia":"Tunis|Sfax|Sousse",
+"Turkey":"Istanbul|Ankara|Izmir|Bursa",
+"Turkmenistan":"Ashgabat|Türkmenabat|Daşoguz",
+"Uganda":"Kampala|Entebbe|Gulu|Jinja",
+"Ukraine":"Kyiv|Kharkiv|Odesa|Lviv",
+"United Arab Emirates":"Dubai|Abu Dhabi|Sharjah|Al Ain",
+"Uruguay":"Montevideo|Salto|Punta del Este",
+"Uzbekistan":"Tashkent|Samarkand|Bukhara",
+"Vietnam":"Hanoi|Ho Chi Minh City|Da Nang|Hai Phong",
+"Wales":"Cardiff|Swansea|Newport|Wrexham",
+"Zambia":"Lusaka|Ndola|Kitwe",
+"Zimbabwe":"Harare|Bulawayo|Mutare"};
+Object.keys(MG_X).forEach(k=>{if(!MG_H[k])MG_H[k]=MG_X[k].split("|").map(c=>c+", "+k)});
 const MG_NW=[["United States",70],["Canada",5],["Mexico",3],["Brazil",3],["Australia",3],["United Kingdom",2],["Germany",2],["France",1],["Italy",1],["Spain",1],["Japan",1],["Netherlands",1],["Sweden",1],["Finland",1],["Argentina",1],["Colombia",1],["Chile",1],["Ireland",1],["New Zealand",1],["Switzerland",1],["Denmark",1],["Norway",1],["South Africa",1],["Venezuela",1]];
 function mgNat(){let t=MG_NW.reduce((a,z)=>a+z[1],0),r=Math.random()*t;for(const [n,w] of MG_NW){if((r-=w)<0)return n}return "United States"}
-function mgHome(nat){const p=MG_H[nat||"United States"];return p?mgPick(p):""}
+function mgHome(nat){const p=nat?MG_H[nat]:null;return p?mgPick(p):""}
+const mgHasHome=nat=>!!(nat&&MG_H[nat]);
+let mgSkip={noNat:0,noList:0};
 function mgAge(retired){const g=()=>{let u=0,v=0;while(!u)u=Math.random();v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
   if(retired)return Math.max(42,Math.min(70,Math.round(54+g()*6)));return Math.max(18,Math.min(56,Math.round(31+g()*7.5)))}
 function mgNames(){const s=new Set();Object.values(docs).forEach(dd=>{if(!dd)return;(dd.drivers||[]).forEach(z=>s.add(phKey(z.name)));(dd.freeAgents||[]).forEach(z=>s.add(phKey(z.name)))});return s}
@@ -1852,10 +2033,13 @@ function mgSetHome(name,v){mgEach(name,z=>{if(v)z.hometown=v;else delete z.homet
 function mgRandOne(e,f,onlyBlank){
   const has={name:false,age:e.age!==""&&e.age!=null&&!isNaN(e.age),nat:!!e.nat,home:!!e.home}[f];
   if(onlyBlank&&has)return 0;
-  if(f==="nat"){const v=mgNat();mgSetNat(e.name,v);e.nat=v;return 1}
+  if(f==="nat"){const old=e.nat,v=mgNat();mgSetNat(e.name,v);e.nat=v;
+    if(v!==old&&e.home){const h=mgHome(v);mgSetHome(e.name,h);e.home=h}return 1}
   if(f==="name"){const nn=mgName(e.nat);mgSetName(e.name,nn);e.name=nn;return 1}
   if(f==="age"){const a=mgAge(e.status==="Retired");mgSetAge(e.name,e.year,a);e.age=a;return 1}
-  if(f==="home"){const h=mgHome(e.nat);if(!h)return 0;mgSetHome(e.name,h);e.home=h;return 1}
+  if(f==="home"){if(!e.nat){mgSkip.noNat++;return 0}
+    if(!mgHasHome(e.nat)){if(e.home){mgSetHome(e.name,"");e.home="";return 1}mgSkip.noList++;return 0}
+    const h=mgHome(e.nat);mgSetHome(e.name,h);e.home=h;return 1}
   return 0}
 function mgEdit(t){const f=t.dataset.mg,tr=t.closest("tr");if(!tr)return;const old=tr.dataset.n;let v=t.value;
   if(f==="name"){v=v.replace(/\s+/g," ").trim();if(!v){t.value=old;toast("A driver needs a name");return}
@@ -2142,7 +2326,7 @@ function vRoster(d){
     <td><button class="btn sm" data-act="drv" data-id="${x.id}">Card</button> <button class="btn sm" data-act="rndRow" data-id="${x.id}" title="Randomize this entry's number, team, make and sponsor" aria-label="Randomize entry for ${esc(x.name)}">🎲</button> <button class="btn sm" data-act="mergeOpen" data-id="${x.id}" title="Merge into another driver, for example to fix a misspelled name">Merge</button> <button class="btn sm danger" data-act="deldrv" data-id="${x.id}" data-confirm="1">✕</button></td></tr>`).join("");
   return `<div class="row"><h2>${esc(d.name)} Roster · ${d.drivers.length}</h2><span class="sp"></span>
     <input type="text" id="filter" placeholder="Filter by name, team, #" value="${esc(ui.filter)}" style="width:210px">
-    ${d.drivers.length?`<button class="btn danger" data-act="clearRoster" data-confirm="1" title="Removes every driver. Race results are removed too, since they belong to those drivers.">${d.races.some(r=>r.done)?"Clear roster and results":"Clear roster"}</button>`:""}<datalist id="rosPick">${rosPeople(d).map(e=>`<option value="${esc(e.name)}">`).join("")}</datalist><button class="btn" data-act="adddrv" title="Add an empty row. Type a name in it, or pick an existing driver from the suggestions.">+ Add driver</button><button class="btn" data-act="rndOpen" title="Fill in car numbers, team names, makes and sponsors with random ones, or add random entries">Random entries</button><button class="btn" data-act="pickDrv" title="Tick several existing drivers to add at once">Pick several…</button><button class="btn" data-act="carPick">Import .car files</button><input type="file" id="carFile" accept=".car" multiple hidden></div>
+    ${d.drivers.length?`<button class="btn danger" data-act="clearRoster" data-confirm="1" title="Removes every driver. Race results are removed too, since they belong to those drivers.">${d.races.some(r=>r.done)?"Clear roster and results":"Clear roster"}</button>`:""}<datalist id="rosPick">${rosPeople(d).map(e=>`<option value="${esc(e.name)}">`).join("")}</datalist><button class="btn" data-act="adddrv" title="Add an empty row. Type a name in it, or pick an existing driver from the suggestions.">+ Add driver</button><button class="btn" data-act="numSt" title="Give the cars numbers 1, 2, 3 … in the order of last season's final standings. Drivers who weren't ranked keep their number if it is free.">Numbers by last season</button><button class="btn" data-act="rndOpen" title="Fill in car numbers, team names, makes and sponsors with random ones, or add random entries">Random entries</button><button class="btn" data-act="pickDrv" title="Tick several existing drivers to add at once">Pick several…</button><button class="btn" data-act="carPick">Import .car files</button><input type="file" id="carFile" accept=".car" multiple hidden></div>
     ${emptyHint(d)}
     <div class="card tw">${list.length?`<table><thead><tr>${[["num","#"],["name","Driver"],["age","Age"],["team","Team"],["make","Make"]].concat(clsOn(d)?[["cls","Class"]]:[],[["sponsor","Sponsor"],["pf","Points"],["rookie","Rookie"],["charter","Charter"]]).map(([c,n])=>`<th class="s ${ui.rosSort===c?"on":""}" data-act="sortRos" data-v="${c}" ${c==="pf"?'title="Counts in the driver standings"':c==="charter"?'title="Charter cars are always in simulated races and qualifying"':""}>${n}${ui.rosSort===c?(ui.rosDir>0?" ▲":" ▼"):""}</th>`).join("")}<th></th></tr></thead><tbody>${rows}</tbody></table>`:'<div class="empty">No drivers yet.</div>'}</div>
     <p class="small muted">“Charter” cars are always in simulated races and qualifying (you can turn this off in the simulate box). “Points” marks drivers who are running for the championship. Part-timers can stay unchecked and still get results and stats. Edits save automatically.</p>`;
@@ -2723,6 +2907,9 @@ function vSetup(d){
     <div class="sect"><h3 style="font-size:17px">Points per finish</h3>${pointsRow(d,"table","Regular season",false)}${(ch.on||PO(d).on)?pointsRow(d,"tablePost",ch.on?"Chase races":"Playoff races",true):""}</div>
     <div class="sect"><h3 style="font-size:17px">Qualifying points</h3>${qpRow(d)}
       <div class="small muted">Points for where each driver started, added to their race points. With classes on, the position counts within the driver's class. Starting positions come from the Start column of the race results.</div></div>
+    <div class="sect"><h3 style="font-size:17px">Sprint races</h3>${sprRow(d)}
+      <div class="small muted">Mark a race as a Sprint in the Schedule editor (Edit schedule) and it pays this table instead of the regular one. Sprints pay no lap led, pole, fastest lap, stage or qualifying points. Races not marked as a sprint are feature races.</div>
+      <label class="row" style="gap:8px;margin-top:8px"><input type="checkbox" class="chk" data-ed="clsflag" data-k="sprintStats" ${s.sprintStats?"checked":""}> <span>Count sprint races in starts, wins, top 5s, poles and the other stats (otherwise they only add points)</span></label></div>
     <div class="sect"><h3 style="font-size:17px">Classes</h3>
       <label class="row" style="gap:8px"><input type="checkbox" class="chk" data-ed="clsflag" data-k="cls" ${s.cls?"checked":""}> <span>This series has more than one class (sports cars, for example)</span></label>
       <label class="row" style="gap:8px"><input type="checkbox" class="chk" data-ed="clsflag" data-k="shared" ${s.shared?"checked":""}> <span>More than one driver can share a car in a race (endurance racing, for example)</span></label>
@@ -2818,6 +3005,7 @@ function vSetup(d){
     <div class="row"><label class="fld">New season year<input type="number" id="newYear" value="${(ys[ys.length-1]||2026)+1}"></label>
       <label class="row small"><input type="checkbox" class="chk" id="cpRoster" checked> Carry over rosters and ratings</label>
       <label class="row small"><input type="checkbox" class="chk" id="cpSched" checked> Carry over the schedule (results cleared)</label>
+      <label class="row small" title="Number the cars 1, 2, 3 … by last season's final standings"><input type="checkbox" class="chk" id="cpNumSt"> Number cars by last season's standings</label>
       <label class="fld">Contracts that have ended<select id="cpCon"><option value="keep">Carry over as expired</option><option value="resign">Re-sign the driver</option><option value="release">Release the driver (keep the car open)</option></select></label><label class="fld">Re-sign for (years)<input type="number" id="cpConYrs" class="w-s" min="1" max="10" value="2"></label>
       <button class="btn pri" data-act="newSeason">Start new season</button></div>
     <div class="row"><span class="small muted">Danger zone:</span><button class="btn danger" data-act="delSeason" data-confirm="1">Delete the ${d.year} season (all series)</button></div></section>`;
@@ -2825,7 +3013,7 @@ function vSetup(d){
 
 /* ---------- modals ---------- */
 const mlist=d=>ui.modal&&ui.modal.exh?(d.exh||(d.exh=[])):d.races;
-function ptsFor(d,rows,auto){if(ui.modal&&ui.modal.exh)return new Map();return racePoints(d,{res:rows.filter(x=>x.d).map(x=>({d:x.d,f:+x.f,l:+x.l||0,s:+x.s||0,p:auto||x.p===""||x.p==null?null:+x.p})),stg:ui.modal.srows,fl:ui.modal.fl,qpts:(mlist(d).find(x=>x.id===ui.modal.id)||{}).qpts},d.races.findIndex(x=>x.id===ui.modal.id))}
+function ptsFor(d,rows,auto){if(ui.modal&&ui.modal.exh)return new Map();return racePoints(d,{res:rows.filter(x=>x.d).map(x=>({d:x.d,f:+x.f,l:+x.l||0,s:+x.s||0,p:auto||x.p===""||x.p==null?null:+x.p})),stg:ui.modal.srows,fl:ui.modal.fl,qpts:(mlist(d).find(x=>x.id===ui.modal.id)||{}).qpts,sprint:(mlist(d).find(x=>x.id===ui.modal.id)||{}).sprint},d.races.findIndex(x=>x.id===ui.modal.id))}
 function stagePane(d,m){
   const g=stg(d),S=m.srows||[],n=Math.max(g.pts.length,...S.map(l=>l.length));
   const opts=sel=>`<option value="">—</option>`+[...d.drivers].sort((a,b)=>num(a.num)-num(b.num)).map(x=>`<option value="${x.id}" ${x.id===sel?"selected":""}>${esc(x.num)} · ${esc(x.name)}</option>`).join("");
@@ -2840,7 +3028,8 @@ function qualPane(d,m){
   const qpBox=rq0?`<div class="help" style="margin-bottom:12px"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><label class="fld">Qualifying points for this race<select data-rq="mode"><option value="default" ${rqm==="default"?"selected":""}>Season setting (${d.settings.qpts&&d.settings.qpts.length?esc(tableSummary(d.settings.qpts)):"none"})</option><option value="none" ${rqm==="none"?"selected":""}>None for this race</option><option value="custom" ${rqm==="custom"?"selected":""}>Custom for this race</option></select></label>
     ${rqm==="custom"?`<label class="fld">Points by qualifying position<input type="text" data-rq="list" value="${esc(rq0.qpts.join(", "))}" placeholder="9, 6, 5, 4, 3, 2, 1" style="width:300px"></label><label class="fld">Fill from<select data-rq="fill"><option value="">Choose…</option>${[["season","Season setting"],["pole","Pole position only (1 point)"],["imsa","IMSA (35, 32, 30 … 1)"],["top12","Top 12 (12, 11 … 1)"]].map(([v,n])=>`<option value="${v}">${n}</option>`).join("")}</select></label>`:""}</div>
     <div class="small muted" style="margin-top:6px">${rqm==="custom"?"The first number goes to the car that qualified 1st, the second to 2nd, and so on. Cars after the last number get no qualifying points, so a Fast 12 race can list just 12 numbers. ":""}Qualifying position is taken from the Start column of the race results (within the class, if you use classes). The points are added to the race points.</div></div>`:"";
-  return simBox(d,m,"qual")+qpBox+`<div class="help" style="margin-bottom:12px"><div class="row"><span class="small muted">${qc.on?`Rounds are on (${qc.n} rounds), set in Setup. `:""}Qualifying order and times. An NR2003 results file with a Qualifying session fills this in on its own. A file without a Race session works too, so you can add qualifying before the race.</span><span class="sp"></span><button class="btn sm pri" data-act="nrPickM" title="Reads the Qualifying session from an NR2003 results file. If the file also has a Race session, the results are filled in too.">Add from results file</button><button class="btn sm" data-act="qFromGrid" title="Use the Start column from the results tab">Fill from starting positions</button><button class="btn sm danger" data-act="qClear">Clear</button></div></div>
+  const gridBox=rq0?`<div class="help" style="margin-bottom:12px"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><label class="fld">Starting grid<select data-rq="grid"><option value="">Normal (qualifying order)</option><option value="rev" ${rq0.grid==="rev"?"selected":""}>Reverse of the last race</option></select></label>${rq0.grid==="rev"?`<label class="fld" title="Reverse only the top this many finishers. Blank or 0 reverses the whole field.">Reverse the top<input type="number" min="0" data-rq="revN" value="${esc(rq0.revN||"")}" placeholder="All" style="width:80px"></label>`:""}<button class="btn" data-act="gridFill" title="Fill the starting order below from the previous race's finishing order">Set grid from last race</button></div><div class="small muted" style="margin-top:6px">With a reverse grid on, a simulated race starts in the flipped order of the last completed race instead of simulating qualifying, unless you already entered a qualifying order below.</div></div>`:"";
+  return simBox(d,m,"qual")+qpBox+gridBox+`<div class="help" style="margin-bottom:12px"><div class="row"><span class="small muted">${qc.on?`Rounds are on (${qc.n} rounds), set in Setup. `:""}Qualifying order and times. An NR2003 results file with a Qualifying session fills this in on its own. A file without a Race session works too, so you can add qualifying before the race.</span><span class="sp"></span><button class="btn sm pri" data-act="nrPickM" title="Reads the Qualifying session from an NR2003 results file. If the file also has a Race session, the results are filled in too.">Add from results file</button><button class="btn sm" data-act="qFromGrid" title="Use the Start column from the results tab">Fill from starting positions</button><button class="btn sm danger" data-act="qClear">Clear</button></div></div>
   <div class="tw"><table><thead><tr><th></th><th>Pos</th><th>Driver</th><th>Time or speed</th><th></th></tr></thead><tbody>
   ${q.length?q.map((x,i)=>{const pv=i?(num(q[i-1].p)||i):0,pc=num(x.p)||i+1;const rdn=qc.on?qrOf(qc,pc):null,rdp=qc.on&&i?qrOf(qc,pv):null;const cnt=qc.on&&(i===0||rdn!==rdp)?q.filter((z,j)=>qrOf(qc,num(z.p)||j+1)===rdn).length:0;
     return (qc.on&&(i===0||rdn!==rdp)?`<tr class="div"><td colspan="5">${qrLab(qc,rdn)} · ${cnt} car${cnt===1?"":"s"}</td></tr>`:"")+`<tr data-drop="qrow" data-key="${i}"><td class="grip" draggable="true" data-drag="qrow" data-key="${i}" title="Drag to reorder">⠿</td><td><input type="number" class="w-s" data-q="p" data-i="${i}" value="${x.p===""?"":x.p}"></td><td class="${x.d?"":"bad"}"><select data-q="d" data-i="${i}">${opts(x.d)}</select></td><td><input type="text" class="w-m" data-q="t" data-i="${i}" value="${esc(x.t)}"></td><td style="white-space:nowrap"><button class="btn sm" data-act="qUp" data-i="${i}" aria-label="Move up">↑</button> <button class="btn sm" data-act="qDn" data-i="${i}" aria-label="Move down">↓</button> <button class="btn sm danger" data-act="qDel" data-i="${i}" aria-label="Remove row">✕</button></td></tr>`}).join(""):'<tr><td colspan="5" class="muted" style="padding:14px">No qualifying results yet. Add rows, or fill from the starting positions.</td></tr>'}
@@ -3271,6 +3460,27 @@ function simEngine(d,r,sc,start,sg,exh){
   let fl=null;const fc=cars.filter(c=>c.best<1e9).sort((a,b)=>a.best-b.best)[0];if(fc)fl={d:fc.id,t:flTime(fc.best*1.003)};
   return {rows,stg:stN?stgR.map(l=>l||[]):null,fl,cau:cautions,lc,laps:n,ot};
 }
+function numsByStand(d,pd){
+  if(!pd){years().filter(v=>v<d.year).sort((a,b)=>b-a).some(v=>{const q=docs[docId(d.series,v)];if(q&&q.races.some(r=>r.done)){pd=q;return true}})}
+  if(!pd)return -1;
+  const kf=x=>String(x.name||"").trim().toLowerCase(),rk=new Map();
+  standings(pd,"post").rows.forEach(z=>{const k=kf(z);if(k&&!rk.has(k))rk.set(k,z.rank)});
+  const names=[...new Set(d.drivers.map(kf).filter(k=>k&&rk.has(k)))].sort((a,b)=>rk.get(a)-rk.get(b)),want=new Map(),taken=new Set();
+  names.forEach((k,i)=>{want.set(k,String(i+1));taken.add(String(i+1))});
+  let free=1;const nextFree=()=>{while(taken.has(String(free)))free++;taken.add(String(free));return String(free)},seen=new Map();let ch=0;
+  d.drivers.forEach(x=>{const k=kf(x);let n;
+    if(k&&want.has(k))n=want.get(k);
+    else{const cur0=String(x.num==null?"":x.num).trim();if(k&&seen.has(k))n=seen.get(k);else{if(cur0&&!taken.has(cur0)){taken.add(cur0);n=cur0}else if(!cur0&&!k)n="";else n=nextFree();if(k)seen.set(k,n)}}
+    if(String(x.num==null?"":x.num)!==n){x.num=n;ch++}});
+  if(ch)touch(docId(d.series,d.year));return ch}
+function gridFrom(d,r,pool,norm){
+  const i=d.races.findIndex(z=>z.id===r.id);if(i<1)return null;let pr=null;for(let j=i-1;j>=0;j--){if(d.races[j].done&&(d.races[j].res||[]).length){pr=d.races[j];break}}
+  if(!pr)return null;const ok=new Set((pool||d.drivers.filter(x=>!x.retired&&String(x.name||"").trim())).map(x=>x.id));
+  let o=(pr.res||[]).slice().sort((a,b)=>num(a.f)-num(b.f)).map(x=>x.d).filter(id=>ok.has(id));if(o.length<2)return null;
+  const n=Math.round(num(r.revN))||0,k=norm?0:n>0?Math.min(n,o.length):o.length;
+  o=o.slice(0,k).reverse().concat(o.slice(k));
+  const have=new Set(o);ok.forEach(id=>{if(!have.has(id))o.push(id)});
+  return o.map((id,j)=>({d:id,p:j+1,t:""}))}
 function simRace(d,r,m){
   const L=Math.max(10,raceLaps(d,r)||200),dnfR=Math.max(0,num(ui.sim.dnf))/100,fl=Math.round(num(ui.sim.field)),lim=fl>0?fl:Infinity;
   let q=(m.qrows||[]).filter(z=>z.d&&drvOf(d,z.d)).sort((a,b)=>(num(a.p)||999)-(num(b.p)||999)),made=false;
@@ -3280,7 +3490,7 @@ function simRace(d,r,m){
   else if(d.settings.shared){const grp=new Map(),kk=x=>String(x.num==null?"":x.num).trim()+"|"+String(x.team||"").trim().toLowerCase();
     d.drivers.filter(x=>!x.retired&&String(x.num==null?"":x.num).trim()).forEach(x=>{const k=kk(x);if(!grp.has(k))grp.set(k,[]);grp.get(k).push(x.id)});
     d.drivers.forEach(x=>{const co=(grp.get(kk(x))||[]).filter(id=>id!==x.id);if(co.length)coMap.set(x.id,co)})}
-  if(q.length<2){q=simQual(d,r,simField(d,Math.round(num(ui.sim.qatt))||0,ent,xs));made=true}
+  if(q.length<2){const g=r.grid==="rev"&&!xs?gridFrom(d,r,pool):null;if(g){q=g;made=true}else{q=simQual(d,r,simField(d,Math.round(num(ui.sim.qatt))||0,ent,xs));made=true}}
   else if(q.length<Math.min(lim,pool.length)){const have=new Set(q.map(z=>z.d)),rest=pool.filter(x=>!have.has(x.id));q=q.concat(rest.map((x,i)=>({d:x.id,p:q.length+i+1,t:""})))}
   const picked=[],usedN=new Set(),chOn=ui.sim.charter!==false,addQ=z=>{const x=drvOf(d,z.d),k=String(x.num==null?"":x.num).trim();if(!xs&&k&&usedN.has(k))return;if(k)usedN.add(k);picked.push(z)};
   if(chOn)q.forEach(z=>{if(drvOf(d,z.d).charter)addQ(z)});
@@ -3366,7 +3576,7 @@ function modalRace(){
     if(ex&&sel&&!d.drivers.some(x=>x.id===sel)&&!xids.has(sel)){const f=drvOf(d,sel),fd=docOfDrv(sel);if(f)o+=`<option value="${sel}" selected>${esc(f.num)} · ${esc(f.name)}${fd?" ("+esc(fd.name)+")":""}</option>`}
     return o};
   const cauV=ui.modal.simCau!==undefined&&!ex?ui.modal.simCau:r.cautions,lcV=ui.modal.simCau!==undefined&&!ex?ui.modal.simLc:r.lc;
-  return `<div class="dlg" role="dialog" aria-label="Race results" data-s="${ui.series}"><header><h3>${esc(r.name||"Race")}</h3>${ex?`<span class="pill">${esc(r.kind||"Exhibition")} · no points</span>`:""}<span class="muted">${esc(r.track)} ${r.date?"· "+esc(fmtDate(r.date)):""}${r.dur>0?" · "+esc(fmtDur(r.dur))+" timed race":""}${cauV!=null&&cauV!==""?" · "+esc(cauV)+" cautions":""}${lcV!=null&&lcV!==""?" · "+esc(lcV)+" lead changes":""}</span><span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>${ex?`<div class="row" style="gap:10px;flex-wrap:wrap;padding:6px 16px"><span class="small muted">Drivers from other series:</span>${SERIES.filter(([k])=>k!==d.series&&docs[docId(k,d.year)]).map(([k,n])=>`<label class="row" style="gap:4px"><input type="checkbox" class="chk" data-xpool="${k}" ${(r.pool||[]).includes(k)?"checked":""}> <span class="small">${esc(docs[docId(k,d.year)].name||n)}</span></label>`).join("")||'<span class="small muted">none this season</span>'}</div>`:""}
+  return `<div class="dlg" role="dialog" aria-label="Race results" data-s="${ui.series}"><header><h3>${esc(r.name||"Race")}</h3>${r.sprint?`<span class="pill">Sprint · ${esc(tableSummary(sprT(d)))}</span>`:""}${ex?`<span class="pill">${esc(r.kind||"Exhibition")} · no points</span>`:""}<span class="muted">${esc(r.track)} ${r.date?"· "+esc(fmtDate(r.date)):""}${r.dur>0?" · "+esc(fmtDur(r.dur))+" timed race":""}${cauV!=null&&cauV!==""?" · "+esc(cauV)+" cautions":""}${lcV!=null&&lcV!==""?" · "+esc(lcV)+" lead changes":""}</span><span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>${ex?`<div class="row" style="gap:10px;flex-wrap:wrap;padding:6px 16px"><span class="small muted">Drivers from other series:</span>${SERIES.filter(([k])=>k!==d.series&&docs[docId(k,d.year)]).map(([k,n])=>`<label class="row" style="gap:4px"><input type="checkbox" class="chk" data-xpool="${k}" ${(r.pool||[]).includes(k)?"checked":""}> <span class="small">${esc(docs[docId(k,d.year)].name||n)}</span></label>`).join("")||'<span class="small muted">none this season</span>'}</div>`:""}
   <div class="body"><div class="seg" role="tablist" style="align-self:flex-start;margin-bottom:12px">${[["res","Results"],["qual","Qualifying"+((ui.modal.qrows||[]).length?" ("+ui.modal.qrows.length+")":"")]].concat(!ex&&stg(d).on?[["stg","Stages"]]:[],!ex?[["entry","Entry list"+(ui.modal.entry?" ("+ui.modal.entry.filter(c=>c.on!==false).length+")":"")]]:[]).map(([v,n])=>`<button role="tab" data-act="mTab" data-v="${v}" class="${tab===v?"on":""}">${n}</button>`).join("")}</div>
   <div ${tab==="res"?"":"hidden"}>${ex?"":`<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px"><b>Fastest lap</b><label class="fld">Driver<select data-fl="d" style="min-width:210px">${flOpts(d,ui.modal)}</select></label><label class="fld">Lap time<input type="text" data-fl="t" value="${esc((ui.modal.fl||{}).t||"")}" placeholder="1:23.456" style="width:120px"></label>${d.settings.fl>0?`<span class="small muted">Worth ${esc(d.settings.fl)} point${+d.settings.fl===1?"":"s"}</span>`:""}</div>`}${simBox(d,ui.modal,"race")}<div class="help" style="margin-bottom:12px"><div class="row" style="margin-bottom:8px"><b>NR2003 results file:</b><button class="btn sm pri" data-act="nrPickM">Choose file</button><input type="file" id="nrFileM" accept=".html,.htm,text/html" hidden><span class="small muted">Fills this race from the exported .html. Unknown drivers are added to the roster.</span></div><b>Or type it in:</b> paste the finishing order, one driver per line (car number or name). Optional extra columns: <code>start, laps led, status</code>.
     <textarea id="pasteBox" rows="4" style="margin:8px 0" placeholder="24&#10;48&#10;20&#10;..."></textarea><button class="btn sm" data-act="mPaste">Fill table from paste</button> <button class="btn sm" data-act="mFill">Add whole roster</button></div>
@@ -3922,7 +4132,7 @@ const ACT={
   poRound:b=>{ui.poRound=+b.dataset.v},
   theme:()=>{themePref=themePref==="auto"?"dark":themePref==="dark"?"light":"auto";try{localStorage.setItem("nr_theme",themePref)}catch(e){}applyTheme()},
   clsPick:b=>{ui.cls=b.dataset.v||""},
-  ptsEdit:b=>{const d=cur(),k=b.dataset.k;if(k==="qpts"&&!(d.settings.qpts&&d.settings.qpts.length)){d.settings.qpts=[1];touch(docId(d.series,d.year))}if(k==="tablePost"&&!d.settings.tablePost){d.settings.tablePost=[...d.settings.table];touch(docId(d.series,d.year))}if(k==="stagePts"&&!(d.settings.stagePts&&d.settings.stagePts.length)){d.settings.stagePts=[...STAGE_DEF];touch(docId(d.series,d.year))}if(k==="duelPts"&&!(d.settings.duelPts&&d.settings.duelPts.length)){d.settings.duelPts=[...STAGE_DEF];touch(docId(d.series,d.year))}ui.modal={type:"points",key:k};renderModal();return "nr"},
+  ptsEdit:b=>{const d=cur(),k=b.dataset.k;if(k==="sprint"&&!(d.settings.sprint&&d.settings.sprint.length)){d.settings.sprint=[...SPRESETS.f1[1]];touch(docId(d.series,d.year))}if(k==="qpts"&&!(d.settings.qpts&&d.settings.qpts.length)){d.settings.qpts=[1];touch(docId(d.series,d.year))}if(k==="tablePost"&&!d.settings.tablePost){d.settings.tablePost=[...d.settings.table];touch(docId(d.series,d.year))}if(k==="stagePts"&&!(d.settings.stagePts&&d.settings.stagePts.length)){d.settings.stagePts=[...STAGE_DEF];touch(docId(d.series,d.year))}if(k==="duelPts"&&!(d.settings.duelPts&&d.settings.duelPts.length)){d.settings.duelPts=[...STAGE_DEF];touch(docId(d.series,d.year))}ui.modal={type:"points",key:k};renderModal();return "nr"},
   ptAdd:()=>{const d=cur(),a=d.settings[ui.modal.key];a.push(Math.max(0,a.length?a[a.length-1]-(a.length>1?Math.max(0,a[a.length-2]-a[a.length-1]):1):1));touch(docId(d.series,d.year));renderModal();return "nr"},
   ptSave:()=>{const d=cur(),key=ui.modal.key,n=($("#ptName").value||"").trim();if(!n){toast("Type a name for the preset first");return "nr"}
     const a=loadUP().filter(p=>!(p.kind===ptKind(key)&&p.n===n));a.push({n,kind:ptKind(key),pts:[...d.settings[key]]});
@@ -4046,7 +4256,9 @@ const ACT={
     Object.keys(docs).forEach(did=>{const dd=docs[did];if(!dd||!dd.drivers)return;const r0=rows,f0=(dd.freeAgents||[]).length;dd.drivers.forEach(z=>{if(phKey(z.name)===k){faVacate(dd,z,true);rows++}});if(dd.freeAgents)dd.freeAgents=dd.freeAgents.filter(z=>phKey(z.name)!==k);if(rows!==r0||(dd.freeAgents||[]).length!==f0)touch(did)});
     if(PH.has(k))phSave(name,null);toast("Deleted "+name+(rows?". Their "+rows+" roster entr"+(rows===1?"y was":"ies were")+" kept as open cars":""))},
   mgDice:b=>{const tr=b.closest("tr"),q=k=>((tr.querySelector('[data-mg="'+k+'"]')||{}).value||"").trim();mgRandOne({name:tr.dataset.n,year:+tr.dataset.y,status:tr.dataset.st,nat:natNorm(q("nat")),home:q("home"),age:q("age")},b.dataset.f,false)},
-  mgRand:b=>{const f=b.dataset.f,blank=ui.mgBlank!==false&&f!=="name";let n=0;DRVL.slice().forEach(e=>{n+=mgRandOne(Object.assign({},e),f,blank)});toast(n?"Randomized "+n+" driver"+(n===1?"":"s"):"Nothing to change"+(blank?" (everything shown already has a value)":""))},
+  mgRand:b=>{const f=b.dataset.f,blank=ui.mgBlank!==false&&f!=="name";let n=0;mgSkip={noNat:0,noList:0};DRVL.slice().forEach(e=>{n+=mgRandOne(Object.assign({},e),f,blank)});
+    const sk=[mgSkip.noNat&&mgSkip.noNat+" with no nationality",mgSkip.noList&&mgSkip.noList+" from countries without a hometown list"].filter(Boolean).join(", ");
+    toast((n?"Randomized "+n+" driver"+(n===1?"":"s"):"Nothing to change"+(blank&&!sk?" (everything shown already has a value)":""))+(sk?". Skipped "+sk:""))},
   sortRos:b=>{const c=b.dataset.v;if(ui.rosSort===c)ui.rosDir*=-1;else{ui.rosSort=c;ui.rosDir=(c==="pf"||c==="rookie"||c==="charter")?-1:1}},
   clearRoster:()=>{const d=cur();d.drivers=[];d.races.forEach(r=>{r.res=[];r.done=false;r.cautions="";r.lc=""});(d.exh||[]).forEach(r=>{r.res=[];r.done=false});ui.filter="";touch(docId(d.series,d.year));toast("Roster cleared")},
   race:b=>{if(b.dataset.s&&docs[docId(b.dataset.s,+b.dataset.y)]&&(b.dataset.s!==ui.series||+b.dataset.y!==ui.year)){ui.series=b.dataset.s;ui.year=+b.dataset.y;render()}openRace(b.dataset.id);if(ui.modal){if(b.dataset.from)ui.modal.back={type:"driver",id:b.dataset.from};else if(b.dataset.fromteam)ui.modal.back={type:"team",team:b.dataset.fromteam}}return "nr"},
@@ -4071,6 +4283,9 @@ const ACT={
       else{const u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=nm;document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(u)},500)}},"image/png");return "nr"},
   qUp:b=>{moveQ(+b.dataset.i,+b.dataset.i-1);return "nr"},
   qDn:b=>{moveQ(+b.dataset.i,+b.dataset.i+1);return "nr"},
+  gridFill:()=>{const d=cur(),m=ui.modal,r=mlist(d).find(x=>x.id===m.id);if(!r||m.exh)return "nr";const g=gridFrom(d,r,null,r.grid!=="rev");
+    if(!g){toast("There is no earlier completed race with results to build the grid from");return "nr"}m.qrows=g;m.tab="qual";renderModal();toast("Starting order set from the last race"+(r.grid==="rev"?", reversed":"")+". Press Save results to keep it.");return "nr"},
+  numSt:()=>{const d=cur(),n=numsByStand(d);if(n<0){toast("There is no earlier "+d.name+" season with results to base numbers on");return "nr"}toast(n?n+" car number"+(n===1?"":"s")+" set from last season's standings":"Numbers already match last season's standings")},
   qAdd:()=>{const m=ui.modal;m.qrows.push({d:"",p:m.qrows.length+1,t:""});renderModal();return "nr"},
   qDel:b=>{ui.modal.qrows.splice(+b.dataset.i,1);renderModal();return "nr"},
   simQual:()=>{const d=cur(),m=ui.modal,r=mlist(d).find(x=>x.id===m.id);if(!r)return "nr";const xs=!!(m.exh&&r.pool&&r.pool.length),f=simField(d,Math.round(num(ui.sim.qatt))||0,m.entry||r.entry||(xs?exPoolEnt(d,r):null),xs);if(f.length<2){toast("Add at least 2 drivers who aren't retired first");return "nr"}m.qrows=simQual(d,r,f);renderModal();toast("Qualifying simulated. Press Save results to keep it.");return "nr"},
@@ -4173,8 +4388,8 @@ const ACT={
         if(cr){nd.freeAgents=JSON.parse(JSON.stringify(src.freeAgents||[]));const cm=($("#cpCon")||{}).value||"keep",cy=Math.max(1,Math.min(10,Math.round(num(($("#cpConYrs")||{}).value)||2))),rz=num(ui.payRaise||0);
           nd.drivers=JSON.parse(JSON.stringify(src.drivers)).map(x=>{x.rookie=false;if(y<src.year)x.retired=false;if(x.age!==""&&x.age!=null&&!isNaN(x.age)){const a=+x.age+(y-src.year);x.age=a>=14&&a<=90?a:""}
             if(y>src.year&&hasEnd(x)&&+x.cEnd<y){if(cm==="release"){vac++;faKeep(nd,x);if(src.settings&&src.settings.drvNum)x.num="";const dkeys=RALL(src).filter(z=>z[2]==="d").map(z=>z[0]);x.name="";x.age="";x.nat="";x.hometown="";x.retired=false;x.rookie=false;x.sal="";x.cEnd="";if(x.r)dkeys.forEach(k=>{delete x.r[k]});return x}if(cm==="resign"){x.cEnd=y+cy-1;if(hasSal(x)&&rz)x.sal=Math.round(+x.sal*(1+rz/100)/1000)*1000}}return x})}
-        if(cs)nd.races=src.races.map(r=>({id:uid(),date:"",name:r.name,track:r.track,type:r.type,len:r.len,laps:r.laps,dur:r.dur||"",done:false,res:[]}))}
-      docs[docId(k,y)]=nd;touch(docId(k,y));
+        if(cs)nd.races=src.races.map(r=>({id:uid(),date:"",name:r.name,track:r.track,type:r.type,len:r.len,laps:r.laps,dur:r.dur||"",crown:r.crown||false,sprint:r.sprint||false,grid:r.grid||"",revN:r.revN||"",done:false,res:[]}))}
+      docs[docId(k,y)]=nd;if(cr&&src&&($("#cpNumSt")||{}).checked)numsByStand(nd,src);touch(docId(k,y));
     });
     ui.year=y;ui.view="overview";toast(y+" season created"+(vac?". "+vac+" ride"+(vac===1?"":"s")+" left open with the team, number and car kept":""));
   },
@@ -4284,6 +4499,8 @@ document.addEventListener("change",e=>{
   if(t.dataset.fl&&ui.modal&&ui.modal.type==="race"){ui.modal.fl=ui.modal.fl||{d:"",t:""};ui.modal.fl[t.dataset.fl]=t.value;if(t.dataset.fl==="d")setTimeout(renderModal,0);return}
   if(t.dataset.rq&&ui.modal&&ui.modal.id&&d){const r=mlist(d).find(z=>z.id===ui.modal.id);if(r){const v=t.dataset.rq,top=(n)=>Array.from({length:n},(_,i)=>n-i);
       if(v==="mode"){if(t.value==="default")delete r.qpts;else if(t.value==="none")r.qpts=[];else r.qpts=(d.settings.qpts&&d.settings.qpts.length?[...d.settings.qpts]:[1])}
+      else if(v==="grid"){r.grid=t.value==="rev"?"rev":""}
+      else if(v==="revN"){r.revN=t.value===""?"":Math.max(0,Math.round(num(t.value)))}
       else if(v==="list"){const a=String(t.value).split(/[\s,;]+/).map(z=>parseFloat(z)).filter(z=>isFinite(z)&&z>=0);r.qpts=a.length?a:[1]}
       else if(v==="fill"){const f=t.value,P=QPRESETS;if(f==="season")r.qpts=d.settings.qpts&&d.settings.qpts.length?[...d.settings.qpts]:[1];else if(f==="top12")r.qpts=top(12);else if(P[f])r.qpts=[...P[f][1]];else return}
       touch(docId(d.series,d.year));setTimeout(renderModal,0);return}}
@@ -4335,7 +4552,7 @@ document.addEventListener("change",e=>{
   const ed=t.dataset.ed;if(!ed||!d)return;
   const id=docId(d.series,d.year),k=t.dataset.k,val=t.type==="checkbox"?t.checked:t.value;
   if(ed==="exh"){const hd=t.dataset.s&&docs[docId(t.dataset.s,d.year)]||d,r=(hd.exh||[]).find(x=>x.id===t.dataset.id);if(r){r[k]=val;touch(docId(hd.series,hd.year))}}
-  else if(ed==="race"){const r=d.races.find(x=>x.id===t.dataset.id);if(r){r[k]=(k==="len"||k==="laps"||k==="dur")&&val!==""?num(val):val;if(k==="track"&&(r.len===""||r.len==null))r.len=trackLen(val)}}
+  else if(ed==="race"){const r=d.races.find(x=>x.id===t.dataset.id);if(r){r[k]=(k==="len"||k==="laps"||k==="dur"||k==="revN")&&val!==""?num(val):val;if(k==="track"&&(r.len===""||r.len==null))r.len=trackLen(val);if(k==="grid"){touch(id);setTimeout(render,0);return}}}
   else if(ed==="drv"){const x=drvOf(d,t.dataset.id);if(x){
     if(k==="age"){const a=String(val).trim()===""?"":Math.max(0,Math.min(120,Math.round(num(val))));t.value=a;x.age=a;
       Object.keys(docs).forEach(did=>{const dd=docs[did];if(dd&&dd!==d&&dd.year===d.year)dd.drivers.forEach(z=>{if(z.name.trim().toLowerCase()===x.name.trim().toLowerCase()){z.age=a;touch(did)}})})}
