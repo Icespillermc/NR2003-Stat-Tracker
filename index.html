@@ -641,6 +641,7 @@ function racePoints(d,r,idx){
     if(Q(x)===1)p+=s.pole||0;
     if(r.fl&&r.fl.d&&r.fl.d===x.d)p+=s.fl||0}
     if(qp&&qp.length){const q=Q(x);if(q>0)p+=tblPts(qp,q)}
+    (r.pen||[]).forEach(z=>{if(z&&z.d===x.d&&+z.pts>0)p-=+z.pts});
     if(x.p!=null&&x.p!=="")p=+x.p;
     m.set(x.d,p);
   });
@@ -653,7 +654,7 @@ function agg(list,keyFn,raw){
     const dm=new Map(d.drivers.map(x=>[x.id,x]));
     const get=dr=>{
       const key=keyFn(d,dr);let s=m.get(key);
-      if(!s){s={key,pts:0,reg:0,post:0,regWins:0,starts:0,wins:0,t5:0,t10:0,t20:0,poles:0,led:0,dnf:0,sf:0,ss:0,best:99,laps:0,stw:0,stp:0,pp:0,dp:0,ptf:0,fl:0};Object.assign(s,{id:dr.id,name:dr.name,nat:dr.nat,photo:photoOf(dr.name),num:dr.num,team:dr.team,make:dr.make,pf:dr.pf,rookie:dr.rookie});m.set(key,s)}
+      if(!s){s={key,pts:0,reg:0,post:0,regWins:0,starts:0,dnq:0,wins:0,t5:0,t10:0,t20:0,poles:0,led:0,dnf:0,sf:0,ss:0,best:99,laps:0,stw:0,stp:0,pp:0,dp:0,ptf:0,fl:0};Object.assign(s,{id:dr.id,name:dr.name,nat:dr.nat,photo:photoOf(dr.name),num:dr.num,team:dr.team,make:dr.make,pf:dr.pf,rookie:dr.rookie});m.set(key,s)}
       return s;
     };
     const prim=new Map(),als=new Map();d.drivers.forEach(x=>{const k=String(x.name||"").trim().toLowerCase();if(!k)return;if(!prim.has(k))prim.set(k,x);else if(!raw)als.set(x.id,prim.get(k))});
@@ -664,6 +665,8 @@ function agg(list,keyFn,raw){
     if(dpo.on)(d.exh||[]).forEach(ev=>{if(ev.kind!=="Duel"||!ev.done)return;(ev.res||[]).forEach(x=>{const dr0=dm.get(x.d),v=dpo.pts[x.f-1]||0;if(!dr0||!v)return;const s0=get(dr0);s0.pts+=v;s0.dp+=v;if(after)s0.reg+=v})});
     d.races.forEach((r,i)=>{
       if(!r.done)return;
+      if((r.qual||[]).length&&(r.res||[]).length&&!(isSpr(d,r)&&!d.settings.sprintStats)){const ran=new Set();(r.res||[]).forEach(x=>{ran.add(x.d);if(x.cg)ran.add(x.cg)});
+        (r.qual||[]).forEach(q=>{if(!q.d||ran.has(q.d))return;const dr0=eff(q.d);if(!dr0)return;if(CLSF&&(dm.get(q.d)||{}).cls!==CLSF)return;get(dr0).dnq++})}
       const pm=racePoints(d,r,i),cpr=clsRes(d,r),sgc=stg(d),psx=postStart(d),regRace=psx==null||i<psx,ppS=+((d.settings.stages||{}).pp)||0;
       if(sgc.on&&r.stg)r.stg.forEach(list=>(list||[]).forEach((id,j)=>{const dr0=dm.get(id);if(!dr0)return;const s0=get(dr0);s0.stp+=sgc.pts[j]||0;if(j===0){s0.stw++;s0.pp+=ppS}}));
       (r.res||[]).forEach(x=>{
@@ -993,14 +996,14 @@ function vStandings0(d){
     <p class="small muted">Points: ${esc(d.settings.table.slice(0,5).join("/"))}… per finish${d.settings.tablePost&&postStart(d)!=null?" (regular season), "+esc(d.settings.tablePost.slice(0,5).join("/"))+"… (postseason)":""}, +${d.settings.led} for leading a lap, +${d.settings.most} for most laps led${d.settings.pole?`, +${d.settings.pole} for the pole`:""}. Change this on the Setup tab.</p>`;
 }
 
-const STAT_COLS=[["starts","Starts"],["wins","Wins"],["winp","Win %"],["poles","Poles"],["t5","Top 5"],["t10","Top 10"],["t20","Top 20"],["ptf","Pts finishes"],["fl","Fastest laps"],["led","Laps led"],["laps","Laps run"],["avgS","Avg start"],["avgF","Avg finish"],["best","Best"],["dnf","DNF"],["stw","Stage wins"],["stp","Stage pts"],["pp","Playoff pts"],["dp","Duel pts"],["pts","Points"]];
+const STAT_COLS=[["starts","Starts"],["wins","Wins"],["winp","Win %"],["poles","Poles"],["t5","Top 5"],["t10","Top 10"],["t20","Top 20"],["ptf","Pts finishes"],["fl","Fastest laps"],["led","Laps led"],["laps","Laps run"],["avgS","Avg start"],["avgF","Avg finish"],["best","Best"],["dnf","DNF"],["dnq","DNQ"],["stw","Stage wins"],["stp","Stage pts"],["pp","Playoff pts"],["dp","Duel pts"],["pts","Points"]];
 const ASC=new Set(["avgS","avgF","best"]);
 function group(list,field){
   const g=new Map();
   list.forEach(s=>{
-    const k0=(s[field]||"").trim(),k=field==="team"&&k0?teamPrim(k0):k0;if(!k||!s.starts)return;
-    let x=g.get(k);if(!x){x={name:k,drivers:0,starts:0,wins:0,poles:0,t5:0,t10:0,t20:0,led:0,dnf:0,sf:0,ss:0,laps:0,pts:0,stw:0,stp:0,pp:0,dp:0,best:99};g.set(k,x)}
-    x.drivers++;["starts","wins","poles","t5","t10","t20","led","dnf","sf","ss","stw","stp","pp","dp","pts","laps","ptf","fl"].forEach(f=>x[f]+=(s[f]||0));x.best=Math.min(x.best,s.best);
+    const k0=(s[field]||"").trim(),k=field==="team"&&k0?teamPrim(k0):k0;if(!k||!s.starts&&!s.dnq)return;
+    let x=g.get(k);if(!x){x={name:k,drivers:0,dnq:0,starts:0,wins:0,poles:0,t5:0,t10:0,t20:0,led:0,dnf:0,sf:0,ss:0,laps:0,pts:0,stw:0,stp:0,pp:0,dp:0,best:99};g.set(k,x)}
+    x.drivers++;["starts","wins","poles","t5","t10","t20","led","dnf","dnq","sf","ss","stw","stp","pp","dp","pts","laps","ptf","fl"].forEach(f=>x[f]+=(s[f]||0));x.best=Math.min(x.best,s.best);
   });
   g.forEach(x=>{x.avgF=x.starts?x.sf/x.starts:null;x.avgS=x.ss?x.ss/x.starts:null;x.winp=x.starts?100*x.wins/x.starts:0});
   return [...g.values()];
@@ -1048,12 +1051,12 @@ function vStats0(d){
   if(ui.statMode==="compare")return vCompare(d);
   const career=ui.statScope==="career";
   const tm=ui.statMode==="teams"||ui.statMode==="makes",m=career?agg(docsFor(ui.series),tm?(dd,x)=>x.name.trim().toLowerCase()+"|"+(x.team||"")+"|"+(x.make||""):(dd,x)=>x.name.trim().toLowerCase(),tm):agg([d],(dd,x)=>x.id,tm);
-  const all=[...m.values()].filter(s=>s.starts>0);
+  const all=[...m.values()].filter(s=>s.starts>0||s.dnq>0);
   let list=ui.statMode==="drivers"?all:group(all,ui.statMode==="teams"?"team":"make");
   const k=ui.statSort,dir=ui.statDir;
   const val=s=>{const v=s[k];return v==null||(k==="best"&&v===99)?null:v};
   list=[...list].sort((a,b)=>{const x=val(a),y=val(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x-y)*dir||b.wins-a.wins});
-  const cols=STAT_COLS.filter(c=>!(c[0]==="ptf"&&!all.some(z=>z.ptf<z.starts))&&!(c[0]==="fl"&&!all.some(z=>z.fl>0))&&!(c[0]==="pts"&&career&&ui.statMode==="drivers")&&!((c[0]==="stw"||c[0]==="stp"||c[0]==="pp")&&!(stg(d).on||(career&&docsFor(ui.series).some(x=>stg(x).on))))&&!(c[0]==="dp"&&!(duelPts(d).on||(career&&docsFor(ui.series).some(x=>duelPts(x).on)))));
+  const cols=STAT_COLS.filter(c=>!(c[0]==="dnq"&&!all.some(z=>z.dnq>0))&&!(c[0]==="ptf"&&!all.some(z=>z.ptf<z.starts))&&!(c[0]==="fl"&&!all.some(z=>z.fl>0))&&!(c[0]==="pts"&&career&&ui.statMode==="drivers")&&!((c[0]==="stw"||c[0]==="stp"||c[0]==="pp")&&!(stg(d).on||(career&&docsFor(ui.series).some(x=>stg(x).on))))&&!(c[0]==="dp"&&!(duelPts(d).on||(career&&docsFor(ui.series).some(x=>duelPts(x).on)))));
   const top=(f,l)=>{const b=[...all].sort((a,c)=>c[f]-a[f])[0];return b&&b[f]>0?`<div class="card"><small>${l}</small><b>${b.id&&!career?drvA(b):drvByName(b.name,ui.series)}</b><span class="muted small">${b[f]}</span></div>`:""};
   const leaders=ui.statMode==="drivers"?top("wins","Most wins")+top("poles","Most poles")+top("t5","Most top 5s")+top("led","Most laps led"):"";
   const nameHead=ui.statMode==="drivers"?"Driver":ui.statMode==="teams"?"Team":"Make";
@@ -2026,14 +2029,23 @@ const MG_X={
 "Zimbabwe":"Harare|Bulawayo|Mutare"};
 Object.keys(MG_X).forEach(k=>{if(!MG_H[k])MG_H[k]=MG_X[k].split("|").map(c=>c+", "+k)});
 const MG_NW=[["United States",70],["Canada",5],["Mexico",3],["Brazil",3],["Australia",3],["United Kingdom",2],["Germany",2],["France",1],["Italy",1],["Spain",1],["Japan",1],["Netherlands",1],["Sweden",1],["Finland",1],["Argentina",1],["Colombia",1],["Chile",1],["Ireland",1],["New Zealand",1],["Switzerland",1],["Denmark",1],["Norway",1],["South Africa",1],["Venezuela",1]];
+const NPOP={"Afghanistan":["AS",42],"Albania":["EU",2.8],"Algeria":["AF",46],"Andorra":["EU",0.08],"Angola":["AF",37],"Antigua and Barbuda":["NA",0.1],"Argentina":["SA",46],"Armenia":["AS",3],"Aruba":["NA",0.11],"Australia":["OC",27],"Austria":["EU",9],"Azerbaijan":["AS",10.2],"Bahamas":["NA",0.4],"Bahrain":["AS",1.5],"Bangladesh":["AS",173],"Barbados":["NA",0.28],"Belarus":["EU",9.2],"Belgium":["EU",11.8],"Belize":["NA",0.41],"Benin":["AF",14],"Bermuda":["NA",0.06],"Bhutan":["AS",0.78],"Bolivia":["SA",12.4],"Bosnia and Herzegovina":["EU",3.2],"Botswana":["AF",2.6],"Brazil":["SA",212],"Brunei":["AS",0.45],"Bulgaria":["EU",6.4],"Burkina Faso":["AF",23],"Burundi":["AF",13.2],"Cambodia":["AS",17],"Cameroon":["AF",29],"Canada":["NA",40],"Cape Verde":["AF",0.6],"Cayman Islands":["NA",0.07],"Central African Republic":["AF",5.3],"Chad":["AF",19],"Chile":["SA",19.8],"China":["AS",1410],"Colombia":["SA",52],"Comoros":["AF",0.85],"Costa Rica":["NA",5.2],"Croatia":["EU",3.8],"Cuba":["NA",11],"Curaçao":["NA",0.15],"Cyprus":["EU",1.3],"Czech Republic":["EU",10.9],"Democratic Republic of the Congo":["AF",105],"Denmark":["EU",5.96],"Djibouti":["AF",1.1],"Dominica":["NA",0.07],"Dominican Republic":["NA",11.3],"Ecuador":["SA",18],"Egypt":["AF",114],"El Salvador":["NA",6.3],"England":["EU",57],"Equatorial Guinea":["AF",1.8],"Eritrea":["AF",3.7],"Estonia":["EU",1.4],"Eswatini":["AF",1.2],"Ethiopia":["AF",130],"Fiji":["OC",0.93],"Finland":["EU",5.6],"France":["EU",68],"Gabon":["AF",2.4],"Gambia":["AF",2.8],"Georgia":["AS",3.7],"Germany":["EU",84],"Ghana":["AF",34],"Greece":["EU",10.4],"Grenada":["NA",0.12],"Guatemala":["NA",18],"Guinea":["AF",14.5],"Guyana":["SA",0.81],"Haiti":["NA",11.7],"Honduras":["NA",10.6],"Hong Kong":["AS",7.5],"Hungary":["EU",9.6],"Iceland":["EU",0.39],"India":["AS",1430],"Indonesia":["AS",278],"Iran":["AS",89],"Iraq":["AS",45],"Ireland":["EU",5.3],"Isle of Man":["EU",0.085],"Israel":["AS",9.8],"Italy":["EU",59],"Ivory Coast":["AF",31],"Jamaica":["NA",2.8],"Japan":["AS",124],"Jersey":["EU",0.1],"Jordan":["AS",11.4],"Kazakhstan":["AS",20],"Kenya":["AF",55],"Kuwait":["AS",4.3],"Kyrgyzstan":["AS",7],"Laos":["AS",7.7],"Latvia":["EU",1.9],"Lebanon":["AS",5.4],"Lesotho":["AF",2.3],"Liberia":["AF",5.4],"Libya":["AF",7.1],"Liechtenstein":["EU",0.04],"Lithuania":["EU",2.9],"Luxembourg":["EU",0.66],"Macau":["AS",0.69],"Madagascar":["AF",30],"Malawi":["AF",21],"Malaysia":["AS",34],"Maldives":["AS",0.52],"Mali":["AF",23],"Malta":["EU",0.54],"Mauritania":["AF",4.9],"Mauritius":["AF",1.3],"Mexico":["NA",128],"Moldova":["EU",2.5],"Monaco":["EU",0.04],"Mongolia":["AS",3.4],"Montenegro":["EU",0.62],"Morocco":["AF",37.8],"Mozambique":["AF",34],"Myanmar":["AS",54],"Namibia":["AF",2.6],"Nepal":["AS",31],"Netherlands":["EU",17.9],"New Zealand":["OC",5.2],"Nicaragua":["NA",7],"Niger":["AF",27],"Nigeria":["AF",224],"North Korea":["AS",26],"North Macedonia":["EU",1.8],"Northern Ireland":["EU",1.9],"Norway":["EU",5.5],"Oman":["AS",4.6],"Pakistan":["AS",240],"Palestine":["AS",5.4],"Panama":["NA",4.5],"Papua New Guinea":["OC",10.3],"Paraguay":["SA",6.8],"Peru":["SA",34],"Philippines":["AS",117],"Poland":["EU",37],"Portugal":["EU",10.4],"Puerto Rico":["NA",3.2],"Qatar":["AS",2.7],"Republic of the Congo":["AF",6.1],"Romania":["EU",19],"Russia":["EU",144],"Rwanda":["AF",14],"Saint Lucia":["NA",0.18],"San Marino":["EU",0.034],"Saudi Arabia":["AS",36],"Scotland":["EU",5.5],"Senegal":["AF",18],"Serbia":["EU",6.6],"Seychelles":["AF",0.1],"Sierra Leone":["AF",8.6],"Singapore":["AS",5.9],"Slovakia":["EU",5.4],"Slovenia":["EU",2.1],"Somalia":["AF",18],"South Africa":["AF",60],"South Korea":["AS",51.7],"South Sudan":["AF",11],"Spain":["EU",48],"Sri Lanka":["AS",22],"Sudan":["AF",48],"Suriname":["SA",0.62],"Sweden":["EU",10.5],"Switzerland":["EU",8.8],"Syria":["AS",23],"Taiwan":["AS",23.4],"Tajikistan":["AS",10],"Tanzania":["AF",67],"Thailand":["AS",71],"Togo":["AF",9],"Trinidad and Tobago":["NA",1.4],"Tunisia":["AF",12],"Turkey":["AS",85],"Turkmenistan":["AS",6.5],"Uganda":["AF",48],"Ukraine":["EU",37],"United Arab Emirates":["AS",10],"United Kingdom":["EU",10],"United States":["NA",335],"Uruguay":["SA",3.4],"Uzbekistan":["AS",36],"Venezuela":["SA",28],"Vietnam":["AS",100],"Wales":["EU",3.1],"Zambia":["AF",20],"Zimbabwe":["AF",16.5]};
+const NATP_KEY="nr2003-natpresets",loadNP=()=>{try{const a=JSON.parse(localStorage.getItem(NATP_KEY));return Array.isArray(a)?a.filter(p=>p&&p.n&&p.w&&typeof p.w==="object"):[]}catch(e){return[]}},saveNP=a=>{try{localStorage.setItem(NATP_KEY,JSON.stringify(a));return true}catch(e){return false}};
+const NAT_BUILT=[["def","Default mix (mostly American)"],["us","Only United States"],["eq","Every country equal"],["world","World by population"],["NA","North America + world"],["SA","South America + world"],["EU","Europe + world"],["AS","Asia + world"],["AF","Africa + world"]];
+function natBuilt(k){if(k==="def")return null;if(k==="us")return {"United States":1};const w={};
+  Object.keys(NATS).forEach(n=>{const z=NPOP[n],pop=z?z[1]:1;let v=Math.max(1,Math.round(pop));if(k==="eq")v=1;else if(k!=="world"){if(z&&z[0]===k){v*=20;if(k==="EU"&&n==="Russia")v=Math.round(v/2)}else v=Math.max(.25,Math.round(pop*25)/100)}w[n]=v});return w}
 const natWts=d=>{const w=rset(d).natW;if(w){const l=Object.entries(w).filter(([k,v])=>+v>0&&NATS[k]).map(([k,v])=>[k,+v]);if(l.length)return l}return MG_NW};
 function mgNat(d){const W=natWts(d||rcur()),t=W.reduce((a,z)=>a+z[1],0);let r=Math.random()*t;for(const [n,w] of W){if((r-=w)<0)return n}return W[0][0]}
 function modalNatW(){const d=cur(),eff=new Map(d.settings.natW?Object.entries(d.settings.natW).map(([k,v])=>[k,+v||0]):MG_NW),tot=[...eff.values()].reduce((a,b)=>a+b,0),custom=!!(d.settings.natW&&Object.values(d.settings.natW).some(v=>+v>0));
   const names=Object.keys(NATS).sort((a,b)=>(eff.get(b)||0)-(eff.get(a)||0)||a.localeCompare(b));
   return `<div class="dlg" role="dialog" aria-label="Nationality odds" data-s="${ui.series}" style="max-width:560px"><header><h3>Nationality odds</h3><span class="muted">${esc(d.name)} · ${custom?"custom":"default mix"}</span><span class="sp"></span><button class="btn sm" data-act="close">Done</button></header>
   <div class="body"><div class="small muted" style="margin-bottom:8px">How common each country is when random drivers, nationalities and entries are made for this series. A bigger number means more often. 0 means never. The percentage is the share of all random drivers.</div>
-  <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><button class="btn sm" data-act="natwPre" data-v="def">Default mix</button><button class="btn sm" data-act="natwPre" data-v="us">Only United States</button><button class="btn sm" data-act="natwPre" data-v="eq">Every country equal</button><button class="btn sm danger" data-act="natwPre" data-v="clr" data-confirm="1">Set all to 0</button><input type="text" id="natwq" placeholder="Find a country" style="width:170px"></div>
-  <div class="tw" style="max-height:52vh;overflow:auto"><table><thead><tr><th>Country</th><th>Weight</th><th class="n">Share</th></tr></thead><tbody>${names.map(n=>{const v=eff.get(n)||0;return `<tr data-natrow="${esc(n.toLowerCase())}"><td>${esc(n)}</td><td><input type="number" min="0" step="1" class="w-s" data-natw="${esc(n)}" value="${v||""}" placeholder="0" aria-label="${esc(n)} weight"></td><td class="n muted" data-natp="${esc(n)}">${v&&tot?(v/tot*100).toFixed(1)+"%":""}</td></tr>`}).join("")}</tbody></table></div></div></div>`}
+  <div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center"><b class="small">Presets</b>
+    <select data-natwload="1" aria-label="Load a preset"><option value="">Load a preset…</option><optgroup label="Built in">${NAT_BUILT.map(([k,n])=>`<option value="${k}">${esc(n)}</option>`).join("")}</optgroup>${loadNP().length?`<optgroup label="Saved">${loadNP().map(p=>`<option value="u:${esc(p.n)}">${esc(p.n)}</option>`).join("")}</optgroup>`:""}</select>
+    <input type="text" id="natwName" placeholder="Preset name" style="width:150px" aria-label="Preset name"><button class="btn sm" data-act="natwSave" title="Saves the weights below. Using an existing name replaces that preset. Saved presets are available in every series in this browser.">Save as preset</button>
+    ${loadNP().length?`<select data-natwdel="1" aria-label="Delete a saved preset"><option value="">Delete a preset…</option>${loadNP().map(p=>`<option value="${esc(p.n)}">${esc(p.n)}</option>`).join("")}</select>`:""}</div>
+  <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><button class="btn sm danger" data-act="natwPre" data-v="clr" data-confirm="1">Set all to 0</button><input type="text" id="natwq" placeholder="Find a country" style="width:170px"></div>
+  <div class="tw" style="max-height:52vh;overflow:auto"><table><thead><tr><th>Country</th><th>Weight</th><th class="n">Share</th></tr></thead><tbody>${names.map(n=>{const v=eff.get(n)||0;return `<tr data-natrow="${esc(n.toLowerCase())}"><td>${esc(n)}</td><td><input type="number" min="0" step="any" class="w-s" data-natw="${esc(n)}" value="${v||""}" placeholder="0" aria-label="${esc(n)} weight"></td><td class="n muted" data-natp="${esc(n)}">${v&&tot?(v/tot*100).toFixed(1)+"%":""}</td></tr>`}).join("")}</tbody></table></div></div></div>`}
 function natwShares(d){const W=d.settings.natW?Object.entries(d.settings.natW).map(([k,v])=>[k,+v||0]):MG_NW,t=W.reduce((a,z)=>a+z[1],0),m=new Map(W);document.querySelectorAll("[data-natp]").forEach(td=>{const v=m.get(td.dataset.natp)||0;td.textContent=v&&t?(v/t*100).toFixed(1)+"%":""});const h=document.querySelector('.dlg[aria-label="Nationality odds"] header .muted');if(h)h.textContent=d.name+" · "+((d.settings.natW&&Object.values(d.settings.natW).some(v=>+v>0))?"custom":"default mix")}
 function mgHome(nat){const p=nat?MG_H[nat]:null;return p?mgPick(p):""}
 const mgHasHome=nat=>!!(nat&&MG_H[nat]);
@@ -3053,7 +3065,7 @@ function vSetup(d){
 
 /* ---------- modals ---------- */
 const mlist=d=>ui.modal&&ui.modal.exh?(d.exh||(d.exh=[])):d.races;
-function ptsFor(d,rows,auto){if(ui.modal&&ui.modal.exh)return new Map();return racePoints(d,{res:rows.filter(x=>x.d).map(x=>({d:x.d,f:+x.f,l:+x.l||0,s:+x.s||0,p:auto||x.p===""||x.p==null?null:+x.p})),stg:ui.modal.srows,fl:ui.modal.fl,qpts:(mlist(d).find(x=>x.id===ui.modal.id)||{}).qpts,sprint:(mlist(d).find(x=>x.id===ui.modal.id)||{}).sprint},d.races.findIndex(x=>x.id===ui.modal.id))}
+function ptsFor(d,rows,auto){if(ui.modal&&ui.modal.exh)return new Map();return racePoints(d,{res:rows.filter(x=>x.d).map(x=>({d:x.d,f:+x.f,l:+x.l||0,s:+x.s||0,p:auto||x.p===""||x.p==null?null:+x.p})),stg:ui.modal.srows,fl:ui.modal.fl,qpts:(mlist(d).find(x=>x.id===ui.modal.id)||{}).qpts,sprint:(mlist(d).find(x=>x.id===ui.modal.id)||{}).sprint,pen:ui.modal.pen},d.races.findIndex(x=>x.id===ui.modal.id))}
 function stagePane(d,m){
   const g=stg(d),S=m.srows||[],n=Math.max(g.pts.length,...S.map(l=>l.length));
   const opts=sel=>`<option value="">—</option>`+[...d.drivers].sort((a,b)=>num(a.num)-num(b.num)).map(x=>`<option value="${x.id}" ${x.id===sel?"selected":""}>${esc(x.num)} · ${esc(x.name)}</option>`).join("");
@@ -3587,11 +3599,11 @@ function entryPane(d,m){
     <select data-en="pload" aria-label="Load a preset"><option value="">Load a preset…</option>${(d.entryPresets||[]).map(q=>`<option value="${q.id}">${esc(q.name)} (${q.cars.filter(c=>c.on!==false).length} cars)</option>`).join("")}</select>
     <input type="text" id="enPName" placeholder="Preset name" style="width:170px" aria-label="Preset name"><button class="btn sm" data-act="enPSave" title="Saves this entry list. Using an existing name replaces that preset.">Save as preset</button>
     ${(d.entryPresets||[]).length?`<select data-en="pdel" aria-label="Delete a preset"><option value="">Delete a preset…</option>${d.entryPresets.map(q=>`<option value="${q.id}">${esc(q.name)}</option>`).join("")}</select>`:""}</div>
-  <div class="tw"><table><thead><tr><th>In</th><th class="n">#</th><th>Driver</th><th>Team</th>${clsOn(d)?"<th>Class</th>":""}${showCo?"<th>Co-drivers</th>":""}<th></th></tr></thead><tbody>
-  ${E.map((c,i)=>{const dr=drvOf(d,c.d)||{};return `<tr class="${c.on===false?"dim":""}"><td><input type="checkbox" class="chk" data-en="on" data-i="${i}" ${c.on!==false?"checked":""} aria-label="In the race"></td><td class="n"><span class="car">${esc(dr.num)}</span></td>
-    <td><select data-en="d" data-i="${i}" style="min-width:190px"><option value="${c.d}" selected>${esc(dr.num)} · ${esc(dr.name||"?")}</option>${fo}</select></td><td>${esc(dr.team||"")}</td>${clsOn(d)?`<td>${esc(dr.cls||"")}</td>`:""}
+  <div class="tw"><table><thead><tr><th>In</th><th class="n">#</th><th>Driver</th><th>Team</th>${clsOn(d)?"<th>Class</th>":""}<th class="n" title="Average of the driver ratings. With co-drivers it is the average of all of them.">Driver</th><th class="n" title="Average of the car ratings">Car</th><th class="n" title="Average of the driver and car ratings">Overall</th>${showCo?"<th>Co-drivers</th>":""}<th></th></tr></thead><tbody>
+  ${E.map((c,i)=>{const dr=drvOf(d,c.d)||{},rd=dr.id?avgRate(blendCar(d,dr,c.co),"d"):null,rc=dr.id?avgRate(dr,"v"):null,ro=meanOf([rd,rc]),rc3=v=>`<td class="n" style="background:${heat(v)}">${v==null?"–":f1(v)}</td>`;return `<tr class="${c.on===false?"dim":""}"><td><input type="checkbox" class="chk" data-en="on" data-i="${i}" ${c.on!==false?"checked":""} aria-label="In the race"></td><td class="n"><span class="car">${esc(dr.num)}</span></td>
+    <td><select data-en="d" data-i="${i}" style="min-width:190px"><option value="${c.d}" selected>${esc(dr.num)} · ${esc(dr.name||"?")}</option>${fo}</select></td><td>${esc(dr.team||"")}</td>${clsOn(d)?`<td>${esc(dr.cls||"")}</td>`:""}${rc3(rd)}${rc3(rc)}${rc3(ro)}
     ${showCo?`<td>${(c.co||[]).map((id,j)=>`<span class="pill">${esc((drvOf(d,id)||{}).name||"?")} <a href="#" data-act="enCoDel" data-i="${i}" data-j="${j}" aria-label="Remove co-driver">✕</a></span>`).join(" ")} <select class="co-add" data-en="co" data-i="${i}" aria-label="Add co-driver"><option value="">+ co-driver</option>${fo}</select></td>`:""}
-    <td><button class="btn sm danger" data-act="enDel" data-i="${i}" aria-label="Remove car">✕</button></td></tr>`}).join("")||`<tr><td colspan="7" class="empty">No cars yet.</td></tr>`}
+    <td><button class="btn sm danger" data-act="enDel" data-i="${i}" aria-label="Remove car">✕</button></td></tr>`}).join("")||`<tr><td colspan="10" class="empty">No cars yet.</td></tr>`}
   </tbody></table></div>`;
 }
 function entryEdit(t){const m=ui.modal,d=cur();
@@ -3607,6 +3619,61 @@ function entryEdit(t){const m=ui.modal,d=cur();
 /* a driver can only be in one car: drop co-drivers who are also a lead, or already in an earlier car */
 const dk=(d,id)=>{const x=drvOf(d,id);return x?String(x.name||"").trim().toLowerCase()||id:id};
 function coClean(rows){const d=cur(),lead=new Set(rows.map(x=>x.d).filter(Boolean).map(id=>dk(d,id))),seen=new Set();rows.forEach(x=>{if(!x.co)return;x.co=x.co.filter(id=>{const k=id&&drvOf(d,id)?dk(d,id):"";if(!k||lead.has(k)||seen.has(k))return false;seen.add(k);return true})})}
+const INC_T=["Crash","Spin","Contact","Debris","Mechanical","Fire","Weather","Red flag","Other"],PEN_T=["Time penalty","Drive-through","Stop-and-go","Position drop","Points deduction","Fine","Disqualification","Warning","Other"];
+function ipOpts(d,m,sel,blank){const ids=new Set();(m.rows||[]).forEach(x=>{if(x.d)ids.add(x.d);(x.co||[]).forEach(c=>ids.add(c))});const l=[...d.drivers].filter(x=>!ids.size||ids.has(x.id)||x.id===sel).sort((a,b)=>num(a.num)-num(b.num));
+  let o=`<option value="">${blank}</option>`+l.map(x=>`<option value="${x.id}" ${x.id===sel?"selected":""}>${esc(x.num)} · ${esc(x.name)}</option>`).join("");
+  if(sel&&!l.some(x=>x.id===sel)){const f=drvOf(d,sel);if(f)o+=`<option value="${sel}" selected>${esc(f.num)} · ${esc(f.name)}</option>`}return o}
+function incPane(d,m){
+  const I=m.inc||[],P=m.pen||[],th=l=>l.map(h=>`<th>${h}</th>`).join("");
+  return `<div class="help" style="margin-bottom:10px">Record what happened in the race. Incidents and penalties show on the Summary tab. A <b>points deduction</b> penalty takes those points off the driver's total. Other penalty types are notes only, so change the finishing order or status on the Results tab yourself. Press Save results to keep your changes.</div>
+  <div class="row" style="gap:8px;margin-bottom:6px;align-items:center"><h4 style="margin:0">Incidents <span class="muted">(${I.length})</span></h4><span class="sp"></span><button class="btn sm" data-act="ipDnf" title="Adds an incident for each driver whose status on the Results tab isn't Running">Add DNFs from results</button><button class="btn sm pri" data-act="ipAdd" data-v="inc">+ Add incident</button></div>
+  <div class="tw" style="margin-bottom:16px"><table><thead><tr>${th(["Lap","Type","Driver","Also involved","Caution","Notes",""])}</tr></thead><tbody>${I.map((z,i)=>`<tr>
+    <td><input type="number" class="w-s" min="0" data-ip="inc" data-i="${i}" data-k="lap" value="${esc(z.lap===undefined?"":z.lap)}" aria-label="Lap"></td>
+    <td><input type="text" class="w-m" list="incT" data-ip="inc" data-i="${i}" data-k="type" value="${esc(z.type||"")}" aria-label="Incident type"></td>
+    <td><select data-ip="inc" data-i="${i}" data-k="d" style="min-width:170px">${ipOpts(d,m,z.d,"— driver —")}</select></td>
+    <td><select data-ip="inc" data-i="${i}" data-k="d2" style="min-width:170px">${ipOpts(d,m,z.d2,"— none —")}</select></td>
+    <td><input type="checkbox" class="chk" data-ip="inc" data-i="${i}" data-k="cau" ${z.cau?"checked":""} aria-label="Brought out a caution"></td>
+    <td><input type="text" data-ip="inc" data-i="${i}" data-k="note" value="${esc(z.note||"")}" placeholder="What happened" style="min-width:200px" aria-label="Notes"></td>
+    <td><button class="btn sm danger" data-act="ipDel" data-v="inc" data-i="${i}" aria-label="Delete incident">✕</button></td></tr>`).join("")||`<tr><td colspan="7" class="empty">No incidents recorded.</td></tr>`}</tbody></table></div>
+  <div class="row" style="gap:8px;margin-bottom:6px;align-items:center"><h4 style="margin:0">Penalties <span class="muted">(${P.length})</span></h4><span class="sp"></span><button class="btn sm pri" data-act="ipAdd" data-v="pen">+ Add penalty</button></div>
+  <div class="tw"><table><thead><tr>${th(["Lap","Type","Driver","Seconds","Positions","Points","Reason / notes",""])}</tr></thead><tbody>${P.map((z,i)=>`<tr>
+    <td><input type="number" class="w-s" min="0" data-ip="pen" data-i="${i}" data-k="lap" value="${esc(z.lap===undefined?"":z.lap)}" aria-label="Lap"></td>
+    <td><input type="text" class="w-m" list="penT" data-ip="pen" data-i="${i}" data-k="type" value="${esc(z.type||"")}" aria-label="Penalty type"></td>
+    <td><select data-ip="pen" data-i="${i}" data-k="d" style="min-width:170px">${ipOpts(d,m,z.d,"— driver —")}</select></td>
+    <td><input type="number" class="w-s" min="0" data-ip="pen" data-i="${i}" data-k="secs" value="${esc(z.secs===undefined?"":z.secs)}" aria-label="Seconds"></td>
+    <td><input type="number" class="w-s" min="0" data-ip="pen" data-i="${i}" data-k="pos" value="${esc(z.pos===undefined?"":z.pos)}" aria-label="Positions"></td>
+    <td><input type="number" class="w-s" min="0" data-ip="pen" data-i="${i}" data-k="pts" value="${esc(z.pts===undefined?"":z.pts)}" aria-label="Points deducted" title="Points taken off this driver for the race"></td>
+    <td><input type="text" data-ip="pen" data-i="${i}" data-k="note" value="${esc(z.note||"")}" placeholder="Reason" style="min-width:200px" aria-label="Reason"></td>
+    <td><button class="btn sm danger" data-act="ipDel" data-v="pen" data-i="${i}" aria-label="Delete penalty">✕</button></td></tr>`).join("")||`<tr><td colspan="8" class="empty">No penalties recorded.</td></tr>`}</tbody></table></div>
+  <datalist id="incT">${INC_T.map(t=>`<option>${t}</option>`).join("")}</datalist><datalist id="penT">${PEN_T.map(t=>`<option>${t}</option>`).join("")}</datalist>`}
+function summaryPane(d,r,m){
+  const ex=!!m.exh,R=(m.rows||[]).filter(x=>x.d&&drvOf(d,x.d)).map(x=>({x,dr:drvOf(d,x.d),f:+x.f||0,s:+x.s||0,l:+x.l||0,n:+x.n||0})).sort((a,b)=>(a.f||999)-(b.f||999));
+  if(!R.length)return `<div class="empty">Enter the results to see the race summary.</div>`;
+  const am=ex?new Map():ptsFor(d,m.rows,true),w=R.find(z=>z.f===1)||R[0],sched=raceLaps(d,r)||0,lapsDone=Math.max(...R.map(z=>z.n),0),len=+r.len||0;
+  const ok=z=>!z.x.x||z.x.x==="Running",fin=R.filter(ok),dnf=R.filter(z=>!ok(z));
+  const stc=new Map();dnf.forEach(z=>stc.set(z.x.x,(stc.get(z.x.x)||0)+1));
+  const q=(m.qrows||[]),pole=q.length?q.slice().sort((a,b)=>num(a.p)-num(b.p))[0]:null,poleR=(pole&&drvOf(d,pole.d))||(R.find(z=>z.s===1)||{}).dr;
+  const ran=new Set();R.forEach(z=>{ran.add(z.x.d);(z.x.co||[]).forEach(c=>ran.add(c))});const dnq=q.filter(z=>z.d&&!ran.has(z.d)&&drvOf(d,z.d));
+  const led=R.filter(z=>z.l>0).sort((a,b)=>b.l-a.l),totL=lapsDone||sched||0,gain=R.filter(z=>z.s>0&&z.f>0).map(z=>({z,g:z.s-z.f})),bestG=gain.slice().sort((a,b)=>b.g-a.g)[0],worstG=gain.slice().sort((a,b)=>a.g-b.g)[0];
+  const ldl=fin.filter(z=>z.n>=lapsDone&&lapsDone>0).length,fl=m.fl&&m.fl.d?drvOf(d,m.fl.d):null,cau=m.simCau!==undefined&&!ex?m.simCau:r.cautions,lc=m.simCau!==undefined&&!ex?m.simLc:r.lc;
+  const second=R.find(z=>z.f===2),mk={};R.filter(z=>z.f>0&&z.f<=10).forEach(z=>{const k=z.dr.make||"";if(k)mk[k]=(mk[k]||0)+1});
+  const kv=(k,v)=>v===""||v==null?"":`<div class="card" style="min-width:150px;flex:1"><small>${k}</small><b>${v}</b></div>`,nm=z=>z?`<span class="car">${esc(z.dr?z.dr.num:z.num)}</span> ${esc(z.dr?z.dr.name:z.name)}`:"";
+  const cards=[kv("Winner",nm(w)+(w.dr.team?`<div class="small muted">${esc(w.dr.team)}${w.dr.make?" · "+esc(w.dr.make):""}</div>`:"")),
+    kv("Won from",w.s?"P"+w.s:""),kv("Margin of victory",second&&second.x.i?esc(second.x.i):""),kv("Pole",poleR?nm({dr:poleR}):""),
+    kv("Distance",lapsDone?lapsDone+" laps"+(len?" · "+fmt(lapsDone*len,1)+" mi":""):""),kv("Cautions",cau!==""&&cau!=null?esc(cau):""),kv("Lead changes",lc!==""&&lc!=null?esc(lc):""),
+    kv("Fastest lap",fl?nm({dr:fl})+(m.fl.t?`<div class="small muted">${esc(m.fl.t)}</div>`:""):""),
+    kv("Starters / finishers",R.length+" / "+fin.length),kv("On the lead lap",ldl||""),
+    kv("DNFs",dnf.length?dnf.length+`<div class="small muted">${[...stc].map(([k,v])=>esc(k)+" "+v).join(", ")}</div>`:"0"),kv("Did not qualify",dnq.length?dnq.length+`<div class="small muted">${dnq.slice(0,6).map(z=>esc(drvOf(d,z.d).name)).join(", ")}${dnq.length>6?" …":""}</div>`:""),
+    kv("Most laps led",led[0]?nm(led[0])+`<div class="small muted">${led[0].l} laps${totL?" · "+Math.round(led[0].l/totL*100)+"%":""}</div>`:""),
+    kv("Different leaders",led.length||""),kv("Best gain",bestG&&bestG.g>0?nm(bestG.z)+`<div class="small muted">+${bestG.g} (P${bestG.z.s} to P${bestG.z.f})</div>`:""),kv("Biggest drop",worstG&&worstG.g<0?nm(worstG.z)+`<div class="small muted">${worstG.g} (P${worstG.z.s} to P${worstG.z.f})</div>`:""),
+    kv("Incidents",(m.inc||[]).length||""),kv("Penalties",(m.pen||[]).length||""),
+    kv("Top 10 by make",Object.keys(mk).length?Object.entries(mk).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(k)+" "+v).join(", "):"")].join("");
+  const top=R.filter(z=>z.f>0).slice(0,10);
+  return `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:12px">${cards}</div>
+  ${led.length?`<h4 style="margin:6px 0">Laps led</h4><div class="tw"><table><thead><tr><th>Driver</th><th class="n">Laps</th><th class="n">%</th></tr></thead><tbody>${led.slice(0,8).map(z=>`<tr><td>${nm(z)}</td><td class="n">${z.l}</td><td class="n">${totL?fmt(z.l/totL*100,1)+"%":""}</td></tr>`).join("")}</tbody></table></div>`:""}
+  ${(m.inc||[]).length?`<h4 style="margin:6px 0">Incidents</h4><div class="tw"><table><thead><tr><th class="n">Lap</th><th>Type</th><th>Driver</th><th>Also involved</th><th>Notes</th></tr></thead><tbody>${m.inc.slice().sort((a,b)=>num(a.lap)-num(b.lap)).map(z=>`<tr><td class="n">${z.lap===""||z.lap==null?"":esc(z.lap)}</td><td>${esc(z.type||"")}${z.cau?' <span class="pill">Caution</span>':""}</td><td>${nm({dr:drvOf(d,z.d)})}</td><td>${z.d2?nm({dr:drvOf(d,z.d2)}):""}</td><td>${esc(z.note||"")}</td></tr>`).join("")}</tbody></table></div>`:""}
+  ${(m.pen||[]).length?`<h4 style="margin:10px 0 6px">Penalties</h4><div class="tw"><table><thead><tr><th class="n">Lap</th><th>Type</th><th>Driver</th><th>Penalty</th><th>Reason</th></tr></thead><tbody>${m.pen.slice().sort((a,b)=>num(a.lap)-num(b.lap)).map(z=>`<tr><td class="n">${z.lap===""||z.lap==null?"":esc(z.lap)}</td><td>${esc(z.type||"")}</td><td>${nm({dr:drvOf(d,z.d)})}</td><td>${[+z.secs>0?"+"+z.secs+" s":"",+z.pos>0?"−"+z.pos+" pos":"",+z.pts>0?"−"+z.pts+" pts":""].filter(Boolean).join(", ")}</td><td>${esc(z.note||"")}</td></tr>`).join("")}</tbody></table></div>`:""}
+  <h4 style="margin:10px 0 6px">Top 10</h4><div class="tw"><table><thead><tr><th class="n">Fin</th><th>Driver</th><th>Team</th><th class="n">Start</th><th class="n">+/-</th><th class="n">Led</th>${ex?"":'<th class="n">Pts</th>'}</tr></thead><tbody>${top.map(z=>{const g=z.s>0?z.s-z.f:null;return `<tr><td class="n">${z.f}</td><td>${nm(z)}</td><td>${esc(z.dr.team||"")}</td><td class="n">${z.s||""}</td><td class="n">${g==null?"":g>0?"+"+g:g}</td><td class="n">${z.l||""}</td>${ex?"":`<td class="n">${am.has(z.x.d)?am.get(z.x.d):""}</td>`}</tr>`}).join("")}</tbody></table></div>`}
 function modalRace(){
   const d=cur(),r=mlist(d).find(x=>x.id===ui.modal.id),ex=!!ui.modal.exh;if(!r)return "";coClean(ui.modal.rows);
   const rows=ui.modal.rows,am=ptsFor(d,rows,true),tab=ui.modal.tab||"res",coOn=!ex&&(d.settings.shared||rows.some(x=>x.co&&x.co.length)),coUsed=new Set();rows.forEach(x=>{if(x.d)coUsed.add(dk(d,x.d));(x.co||[]).forEach(c=>coUsed.add(dk(d,c)))});
@@ -3617,7 +3684,7 @@ function modalRace(){
     return o};
   const cauV=ui.modal.simCau!==undefined&&!ex?ui.modal.simCau:r.cautions,lcV=ui.modal.simCau!==undefined&&!ex?ui.modal.simLc:r.lc;
   return `<div class="dlg" role="dialog" aria-label="Race results" data-s="${ui.series}"><header><h3>${esc(r.name||"Race")}</h3>${isSpr(d,r)?`<span class="pill">Sprint · ${esc(tableSummary(sprT(d)))}</span>`:""}${ex?`<span class="pill">${esc(r.kind||"Exhibition")} · no points</span>`:""}<span class="muted">${esc(r.track)} ${r.date?"· "+esc(fmtDate(r.date)):""}${r.dur>0?" · "+esc(fmtDur(r.dur))+" timed race":""}${cauV!=null&&cauV!==""?" · "+esc(cauV)+" cautions":""}${lcV!=null&&lcV!==""?" · "+esc(lcV)+" lead changes":""}</span><span class="sp"></span><button class="btn sm" data-act="close">Close</button></header>${ex?`<div class="row" style="gap:10px;flex-wrap:wrap;padding:6px 16px"><span class="small muted">Drivers from other series:</span>${SERIES.filter(([k])=>k!==d.series&&docs[docId(k,d.year)]).map(([k,n])=>`<label class="row" style="gap:4px"><input type="checkbox" class="chk" data-xpool="${k}" ${(r.pool||[]).includes(k)?"checked":""}> <span class="small">${esc(docs[docId(k,d.year)].name||n)}</span></label>`).join("")||'<span class="small muted">none this season</span>'}</div>`:""}
-  <div class="body"><div class="seg" role="tablist" style="align-self:flex-start;margin-bottom:12px">${[["res","Results"],["qual","Qualifying"+((ui.modal.qrows||[]).length?" ("+ui.modal.qrows.length+")":"")]].concat(!ex&&stg(d).on?[["stg","Stages"]]:[],!ex?[["entry","Entry list"+(ui.modal.entry?" ("+ui.modal.entry.filter(c=>c.on!==false).length+")":"")]]:[]).map(([v,n])=>`<button role="tab" data-act="mTab" data-v="${v}" class="${tab===v?"on":""}">${n}</button>`).join("")}</div>
+  <div class="body"><div class="seg" role="tablist" style="align-self:flex-start;margin-bottom:12px">${[["res","Results"],["sum","Summary"],["inc","Incidents"+(((ui.modal.inc||[]).length+(ui.modal.pen||[]).length)?" ("+((ui.modal.inc||[]).length+(ui.modal.pen||[]).length)+")":"")],["qual","Qualifying"+((ui.modal.qrows||[]).length?" ("+ui.modal.qrows.length+")":"")]].concat(!ex&&stg(d).on?[["stg","Stages"]]:[],!ex?[["entry","Entry list"+(ui.modal.entry?" ("+ui.modal.entry.filter(c=>c.on!==false).length+")":"")]]:[]).map(([v,n])=>`<button role="tab" data-act="mTab" data-v="${v}" class="${tab===v?"on":""}">${n}</button>`).join("")}</div>
   <div ${tab==="res"?"":"hidden"}>${ex?"":`<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px"><b>Fastest lap</b><label class="fld">Driver<select data-fl="d" style="min-width:210px">${flOpts(d,ui.modal)}</select></label><label class="fld">Lap time<input type="text" data-fl="t" value="${esc((ui.modal.fl||{}).t||"")}" placeholder="1:23.456" style="width:120px"></label>${d.settings.fl>0?`<span class="small muted">Worth ${esc(d.settings.fl)} point${+d.settings.fl===1?"":"s"}</span>`:""}</div>`}${simBox(d,ui.modal,"race")}<div class="help" style="margin-bottom:12px"><div class="row" style="margin-bottom:8px"><b>NR2003 results file:</b><button class="btn sm pri" data-act="nrPickM">Choose file</button><input type="file" id="nrFileM" accept=".html,.htm,text/html" hidden><span class="small muted">Fills this race from the exported .html. Unknown drivers are added to the roster.</span></div><b>Or type it in:</b> paste the finishing order, one driver per line (car number or name). Optional extra columns: <code>start, laps led, status</code>.
     <textarea id="pasteBox" rows="4" style="margin:8px 0" placeholder="24&#10;48&#10;20&#10;..."></textarea><button class="btn sm" data-act="mPaste">Fill table from paste</button> <button class="btn sm" data-act="mFill">Add whole roster</button></div>
   <div class="tw"><table><thead><tr><th></th><th>Fin</th><th>Driver</th>${clsOn(d)?"<th>Class</th>":""}<th>Start</th><th>Led</th><th>Laps</th><th title="Gap to the leader or the car ahead. The winner can show the race time.">Interval</th><th>Status</th>${ex?"":'<th title="Leave blank for the automatic total. Type a number to override it, for example after a provisional ruling.">Pts</th>'}<th></th></tr></thead><tbody>
@@ -3626,8 +3693,8 @@ function modalRace(){
    <td><input type="text" class="w-m" data-m="i" data-i="${i}" value="${esc(x.i||"")}" placeholder="${esc(ivlTxt({f:num(x.f),x:x.x}))}"></td>
    <td><input type="text" class="w-m" list="stat" data-m="x" data-i="${i}" value="${esc(x.x)}"></td>${ex?"":`<td><input type="number" class="w-s ${x.p===""||x.p==null?"":"ovr"}" data-m="p" data-i="${i}" value="${x.p===""||x.p==null?"":x.p}" placeholder="${x.d&&am.has(x.d)?am.get(x.d):""}"></td>`}<td style="white-space:nowrap"><button class="btn sm" data-act="mUp" data-i="${i}" aria-label="Move up">↑</button> <button class="btn sm" data-act="mDn" data-i="${i}" aria-label="Move down">↓</button> <button class="btn sm danger" data-act="mDel" data-i="${i}">✕</button></td></tr>`).join("")||'<tr><td colspan="11" class="empty">No results yet. Paste the finishing order above or add a row.</td></tr>'}
   </tbody></table></div><datalist id="stat">${STATUSES.map(s=>`<option>${s}</option>`).join("")}</datalist></div>
-  <div ${tab==="qual"?"":"hidden"}>${qualPane(d,ui.modal)}</div>${!ex?`<div ${tab==="entry"?"":"hidden"}>${entryPane(d,ui.modal)}</div>`:""}${!ex&&stg(d).on?`<div ${tab==="stg"?"":"hidden"}>${stagePane(d,ui.modal)}</div>`:""}</div>
-  <footer>${tab==="qual"?'<button class="btn" data-act="qAdd">+ Add row</button>':tab==="stg"||tab==="entry"?"":'<button class="btn" data-act="mAdd">+ Add row</button>'}<span class="sp"></span>${r.done?'<button class="btn danger" data-act="mClear" data-confirm="1">Clear results</button>':""}<button class="btn" data-act="gfxOpen" title="Make an image of the results or qualifying">Create graphic</button><button class="btn pri" data-act="mSave">Save results</button></footer></div>`;
+  <div ${tab==="sum"?"":"hidden"}>${tab==="sum"?summaryPane(d,r,ui.modal):""}</div><div ${tab==="inc"?"":"hidden"}>${tab==="inc"?incPane(d,ui.modal):""}</div><div ${tab==="qual"?"":"hidden"}>${qualPane(d,ui.modal)}</div>${!ex?`<div ${tab==="entry"?"":"hidden"}>${entryPane(d,ui.modal)}</div>`:""}${!ex&&stg(d).on?`<div ${tab==="stg"?"":"hidden"}>${stagePane(d,ui.modal)}</div>`:""}</div>
+  <footer>${tab==="qual"?'<button class="btn" data-act="qAdd">+ Add row</button>':tab==="stg"||tab==="entry"||tab==="sum"||tab==="inc"?"":'<button class="btn" data-act="mAdd">+ Add row</button>'}<span class="sp"></span>${r.done?'<button class="btn danger" data-act="mClear" data-confirm="1">Clear results</button>':""}<button class="btn" data-act="gfxOpen" title="Make an image of the results or qualifying">Create graphic</button><button class="btn pri" data-act="mSave">Save results</button></footer></div>`;
 }
 const ivlTxt=x=>{if(x.i!=null&&String(x.i).trim()!=="")return String(x.i);if(x.f===1)return "Leader";return x.x&&x.x!=="Running"?"DNF":""};
 const logSeg=()=>`<div class="seg" role="group" aria-label="Race log filter"><button data-act="logFilter" data-v="all" class="${ui.logWins?"":"on"}">All races</button><button data-act="logFilter" data-v="wins" class="${ui.logWins?"on":""}">Wins only</button><button data-act="logCrown" class="${ui.logCrown?"on":""}" title="Only crown jewel races">◆ Crown jewels</button></div>`;
@@ -3673,7 +3740,7 @@ function openRace(id,exh){
   const qrows=(r.qual||[]).slice().sort((a,b)=>a.p-b.p).map(x=>({d:x.d,p:x.p,t:x.t||""}));
   const sgx=stg(d),srows=(r.stg||[]).map(l=>(l||[]).slice());
   if(!exh&&sgx.on)while(srows.length<sgx.count)srows.push([]);
-  ui.modal={type:"race",id,rows,qrows,srows,tab:"res",exh:!!exh,entry:r.entry?r.entry.map(c=>({d:c.d,co:(c.co||[]).slice(),on:c.on!==false})):null,fl:r.fl?{d:r.fl.d||"",t:r.fl.t||""}:{d:"",t:""}};renderModal();
+  ui.modal={type:"race",id,rows,qrows,srows,inc:(r.inc||[]).map(z=>Object.assign({},z)),pen:(r.pen||[]).map(z=>Object.assign({},z)),tab:"res",exh:!!exh,entry:r.entry?r.entry.map(c=>({d:c.d,co:(c.co||[]).slice(),on:c.on!==false})):null,fl:r.fl?{d:r.fl.d||"",t:r.fl.t||""}:{d:"",t:""}};renderModal();
 }
 
 /* ---------- helpers: import / export ---------- */
@@ -4293,6 +4360,9 @@ const ACT={
   drvFilter:b=>{ui.drvFilter=b.dataset.v},
   drvMgr:()=>{ui.drvMgr=!ui.drvMgr},
   natwOpen:()=>{ui.modal={type:"natw"};renderModal();return "nr"},
+  natwSave:()=>{const d=cur(),el=$("#natwName"),n=el?el.value.trim():"";if(!n){toast("Type a name for the preset first");return "nr"}
+    const w={};(d.settings.natW?Object.entries(d.settings.natW):MG_NW).forEach(([k,v])=>{if(+v>0)w[k]=+v});if(!Object.keys(w).length){toast("Every weight is 0, so there is nothing to save");return "nr"}
+    const a=loadNP().filter(p=>p.n!==n);a.push({n,w});if(!saveNP(a)){toast("Couldn't save: this browser blocks storage");return "nr"}renderModal();toast("Saved preset “"+n+"”. It's available in every series in this browser.");return "nr"},
   natwPre:b=>{const d=cur(),v=b.dataset.v,s=d.settings;if(v==="def")delete s.natW;else if(v==="us")s.natW={"United States":1};else if(v==="eq"){s.natW={};Object.keys(NATS).forEach(k=>s.natW[k]=1)}else s.natW={};touch(docId(d.series,d.year));renderModal();return "nr"},
   mgAdd:()=>{mgAddDriver();return "nr"},
   mgAddRand:()=>{mgAddRandom();return "nr"},
@@ -4314,6 +4384,9 @@ const ACT={
   csv:()=>{exportCSV(cur());return "nr"},
   mUp:b=>{moveRow(+b.dataset.i,+b.dataset.i-1);return "nr"},
   mDn:b=>{moveRow(+b.dataset.i,+b.dataset.i+1);return "nr"},
+  ipAdd:b=>{const m=ui.modal,k=b.dataset.v==="pen"?"pen":"inc";(m[k]=m[k]||[]).push({id:uid(),lap:"",d:"",type:k==="pen"?"Time penalty":"Crash"});renderModal();return "nr"},
+  ipDel:b=>{const m=ui.modal,k=b.dataset.v==="pen"?"pen":"inc";(m[k]||[]).splice(+b.dataset.i,1);renderModal();return "nr"},
+  ipDnf:()=>{const m=ui.modal,d=cur();m.inc=m.inc||[];let n=0;(m.rows||[]).forEach(x=>{if(!x.d||!x.x||x.x==="Running")return;if(m.inc.some(z=>z.d===x.d&&z.type===x.x))return;m.inc.push({id:uid(),lap:Math.max(1,(+x.n||0)+1),d:x.d,type:x.x,note:""});n++});toast(n?n+" incident"+(n===1?"":"s")+" added from the results":"No drivers with a DNF status to add");renderModal();return "nr"},
   mTab:b=>{ui.modal.tab=b.dataset.v;renderModal();return "nr"},
   stgAdd:()=>{const m=ui.modal;if(m.srows.length<8)m.srows.push([]);renderModal();return "nr"},
   stgDel:()=>{ui.modal.srows.pop();renderModal();return "nr"},
@@ -4343,7 +4416,7 @@ const ACT={
   mFill:()=>{const m=ui.modal,d=cur(),have=new Set(m.rows.map(x=>x.d));
     d.drivers.filter(x=>!have.has(x.id)).sort((a,b)=>num(a.num)-num(b.num)).forEach(x=>m.rows.push({d:x.id,f:m.rows.length+1,s:"",l:0,n:0,x:"Running"}));renderModal();return "nr"},
   mPaste:()=>{const t=$("#pasteBox").value;if(!t.trim())return "nr";const {out,miss}=parsePaste(cur(),t);ui.modal.rows=out;renderModal();if(miss)toast(miss+" line"+(miss>1?"s":"")+" didn't match a driver. Pick them in the table.");return "nr"},
-  mClear:()=>{const d=cur(),r=mlist(d).find(x=>x.id===ui.modal.id);r.res=[];delete r.fl;if(!(r.kind==="Duel"||r.qsrc==="lineup"))r.qual=[];r.stg=[];r.done=false;touch(docId(d.series,d.year));ui.modal=null;renderModal()},
+  mClear:()=>{const d=cur(),r=mlist(d).find(x=>x.id===ui.modal.id);r.res=[];delete r.fl;delete r.inc;delete r.pen;if(!(r.kind==="Duel"||r.qsrc==="lineup"))r.qual=[];r.stg=[];r.done=false;touch(docId(d.series,d.year));ui.modal=null;renderModal()},
   mSave:()=>{
     const d=cur(),r=mlist(d).find(x=>x.id===ui.modal.id);
     const rows=ui.modal.rows.filter(x=>x.d);
@@ -4363,6 +4436,7 @@ const ACT={
     const qr=(ui.modal.qrows||[]).filter(x=>x.d);
     r.qual=qr.map((x,i)=>({x,i})).sort((a,b)=>((num(a.x.p)||999)-(num(b.x.p)||999))||a.i-b.i).map(({x},i)=>({d:x.d,p:i+1,t:(x.t||"").trim()}));
     if(!ui.modal.exh){const f=ui.modal.fl||{};if(f.d)r.fl={d:f.d,t:String(f.t||"").trim()};else delete r.fl}
+    {const keep=l=>(l||[]).filter(z=>z&&(z.d||String(z.note||"").trim())).map(z=>Object.assign({},z));const ni=keep(ui.modal.inc),np=keep(ui.modal.pen);if(ni.length)r.inc=ni;else delete r.inc;if(np.length)r.pen=np;else delete r.pen}
     if(ui.modal.entry&&!ui.modal.exh)r.entry=ui.modal.entry.map(c=>({d:c.d,co:(c.co||[]).slice(),on:c.on!==false}));
     if(ui.modal.simCau!==undefined&&!ui.modal.exh){r.cautions=ui.modal.simCau;r.lc=ui.modal.simLc}
     r.done=r.res.length>0;touch(docId(d.series,d.year));ui.modal=null;renderModal();toast("Results saved");
@@ -4590,6 +4664,12 @@ document.addEventListener("change",e=>{
   if((t.dataset.fa==="prev"||t.dataset.fa==="other")&&ui.modal&&ui.modal.type==="fa"){ui.modal[t.dataset.fa]=t.checked;setTimeout(renderModal,0);return}
   if(t.dataset.fasign&&ui.modal&&ui.modal.type==="fa"&&d){const slot=drvOf(d,t.dataset.fasign),f=faPool(d,ui.modal.prev,ui.modal.other,ui.modal.ser).find(z=>z.key===t.value);if(slot&&f){const m=ui.modal;faLog=[];faSign(d,slot,f,faScale(d),false);m.log=(m.log||[]).concat(faLog);faLog=null;touch(docId(d.series,d.year));toast("Signed "+f.name);setTimeout(()=>{render();renderModal()},0)}return}
   if(t.dataset.ps&&ui.modal&&ui.modal.type==="paysal"){const m=ui.modal,k=t.dataset.ps;if(k==="age"||k==="stats"||k==="cap"){m[k]=t.checked;return}if(k==="blank"){m.blank=t.checked;setTimeout(renderModal,0)}else if(k==="len"||k==="len2")m[k]=t.value;else{m[k]=parseMoney(t.value);if(!isNaN(m[k]))t.value=moneyFull(m[k])}return}
+  if(t.dataset.ip&&ui.modal&&ui.modal.type==="race"){const l=ui.modal[t.dataset.ip]||[],z=l[+t.dataset.i],k=t.dataset.k;if(!z)return;
+    if(t.type==="checkbox")z[k]=t.checked;else if(["lap","secs","pos","pts"].includes(k))z[k]=t.value===""?"":Math.max(0,num(t.value));else z[k]=t.value;
+    if(k==="pts"||k==="d")setTimeout(renderModal,0);return}
+  if(t.dataset.natwload&&ui.modal&&ui.modal.type==="natw"&&d){const v=t.value;if(!v)return;let w;if(v.startsWith("u:")){const q=loadNP().find(p=>p.n===v.slice(2));w=q?Object.assign({},q.w):null}else w=natBuilt(v);
+    if(w===null)delete d.settings.natW;else d.settings.natW=w;touch(docId(d.series,d.year));setTimeout(renderModal,0);return}
+  if(t.dataset.natwdel&&ui.modal&&ui.modal.type==="natw"){const v=t.value;if(!v)return;saveNP(loadNP().filter(p=>p.n!==v));toast("Preset “"+v+"” deleted");setTimeout(renderModal,0);return}
   if(t.dataset.natw!==undefined&&ui.modal&&ui.modal.type==="natw"&&d){const s=d.settings;if(!s.natW)s.natW=Object.fromEntries(MG_NW);s.natW[t.dataset.natw]=Math.max(0,num(t.value));touch(docId(d.series,d.year));natwShares(d);return}
   if(t.dataset.mg){mgEdit(t);return}
   if(t.dataset.mgblank){ui.mgBlank=t.checked;return}
