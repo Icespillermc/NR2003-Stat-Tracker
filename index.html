@@ -3124,14 +3124,21 @@ function applyPen(rows,pen){
   const by=new Map();pen.forEach(p=>{if(!(+p.secs>0||+p.pos>0))return;const x=cars.find(z=>z.d===p.d&&ok(z));if(!x)return;(by.get(x)||by.set(x,{s:0,p:0}).get(x));const o=by.get(x);o.s+=+p.secs||0;o.p+=+p.pos||0;o.pen=(o.pen||[]).concat(p)});
   if(!by.size)return;
   const before=new Map(cars.map(x=>[x,+x.f]));
-  // time penalties: reorder within each lap group using estimated gaps
+  // time penalties: reorder within each lap group, using the real gaps when the rows have them
+  const gp=x=>{const t=String(x.i==null?"":x.i).trim(),m=/^\+(\d+(?:\.\d+)?)$/.exec(t);return t==="Leader"?0:m?+m[1]:null};
   const grp=new Map();cars.filter(ok).forEach(x=>{const k=+x.n||0;(grp.get(k)||grp.set(k,[]).get(k)).push(x)});
-  grp.forEach(g=>{g.sort((a,b)=>before.get(a)-before.get(b));if(!g.some(x=>by.has(x)&&by.get(x).s>0))return;
-    let t=0;const tm=new Map(),slots=g.map(x=>before.get(x));g.forEach((x,i)=>{t+=i?-Math.log(1-rnd()*.999)*2.2:0;tm.set(x,t+(by.has(x)?by.get(x).s:0))});
-    const ord=g.slice().sort((a,b)=>tm.get(a)-tm.get(b));ord.forEach((x,i)=>{x.f=slots[i]})});
-  // position drops: move down among running cars
-  const runList=()=>cars.filter(ok).sort((a,b)=>a.f-b.f);
-  by.forEach((o,x)=>{if(!(o.p>0))return;const L=runList(),slots=L.map(z=>z.f),i=L.indexOf(x);if(i<0)return;const j=Math.min(L.length-1,i+o.p);L.splice(i,1);L.splice(j,0,x);L.forEach((z,k)=>{z.f=slots[k]})});
+  const real=[];
+  grp.forEach(g=>{g.sort((a,b)=>before.get(a)-before.get(b));const isReal=g.length>1&&g.every(x=>gp(x)!=null);if(isReal)real.push(g);
+    if(!g.some(x=>by.has(x)&&by.get(x).s>0))return;
+    const tm=new Map(),slots=g.map(x=>before.get(x));
+    if(isReal)g.forEach(x=>tm.set(x,gp(x)+(by.has(x)?by.get(x).s:0)));
+    else{let t=0;g.forEach((x,i)=>{t+=i?-Math.log(1-rnd()*.999)*2.2:0;tm.set(x,t+(by.has(x)?by.get(x).s:0))})}
+    const ord=g.slice().sort((a,b)=>tm.get(a)-tm.get(b));ord.forEach((x,i)=>{x.f=slots[i]});if(isReal)g.eff=tm});
+  // position drops: move down among the running cars on the same lap
+  by.forEach((o,x)=>{if(!(o.p>0))return;const L=cars.filter(z=>ok(z)&&(+z.n||0)===(+x.n||0)).sort((a,b)=>a.f-b.f),slots=L.map(z=>z.f),i=L.indexOf(x);if(i<0)return;const j=Math.min(L.length-1,i+o.p);L.splice(i,1);L.splice(j,0,x);L.forEach((z,k)=>{z.f=slots[k]})});
+  // rewrite the gap text so it follows the new order (gaps to the leader never go down the order)
+  real.forEach(g=>{const eff=g.eff||new Map(g.map(x=>[x,gp(x)])),L=g.slice().sort((a,b)=>a.f-b.f);let prev=null,base=null;
+    L.forEach((x,k)=>{let t=eff.get(x);if(prev!=null)t=Math.max(t,prev+(g.eff&&eff.get(x)>prev?0:.12+rnd()*.5));if(k===0)base=t;prev=t;x.i=k===0?"Leader":"+"+(t-base).toFixed(3)})});
   by.forEach((o,x)=>{const dn=x.f-before.get(x);o.pen.forEach(p=>{if(+p.secs>0||+p.pos>0)p.note=(p.note?p.note+" · ":"")+(dn>0?"lost "+dn+" spot"+(dn===1?"":"s"):"no places lost")})});
   by.forEach((o,x)=>{if(x.f!==before.get(x))o.pen.forEach(p=>{if(+p.secs>0||+p.pos>0)p.f0=before.get(x)})});
   rows.forEach(z=>{if(z.cg&&z.cg!==z.d){const m=cars.find(c=>c.d===z.cg);if(m)z.f=m.f}});
