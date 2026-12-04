@@ -356,6 +356,7 @@ function modalPoints(){
 const KINDS=["Clash","Duel","All-Star","Open","Other"];
 const DEF_COLORS={cup:"#111111",busch:"#1b8f55",truck:"#d4401c"};
 const defColor=k=>DEF_COLORS[k]||"#888888";
+const serSpeed=k=>{if(!SERIES.length||SERIES[0][0]===k)return 100;const v=docsFor(k).map(d=>+d.speed).filter(x=>x>0).pop();return v>0?v:100};
 function seriesColor(k){const c=docsFor(k).map(d=>d.color).filter(Boolean).pop();return c||""}
 function lum(hex){const m=/^#?([0-9a-f]{6})$/i.exec(hex||"");if(!m)return 0;const n=parseInt(m[1],16),f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)};return 0.2126*f(n>>16)+0.7152*f((n>>8)&255)+0.0722*f(n&255)}
 function applyColors(){const st=document.documentElement.style;SERIES.forEach(([k])=>{const c=seriesColor(k);if(c){st.setProperty("--"+k,c);st.setProperty("--on-"+k,lum(c)>0.4?"#111111":"#ffffff")}else{st.removeProperty("--"+k);st.removeProperty("--on-"+k)}});
@@ -3052,8 +3053,9 @@ function vSetup(d){
     <div class="small muted">Used for the Rookies view in Standings and the Rookie of the year award in History. Mark rookies on the Roster tab.</div>
   </section>
   <section class="card pad sect" id="seriesSec"><h3>Series</h3>
+    <div class="small muted">Speed is compared with the top series in this list, which is the benchmark at 100. Enter 85 for a series that is 15% slower, or 110 for one that is 10% faster. It scales the simulated lap times (qualifying times, fastest laps, and how many laps a timed race fits). It does not change who beats who. Moving a series to the top makes it the new benchmark, so recheck the others.</div>
     <div class="small muted">Every season keeps the same set of series. Adding a series creates it in every season you have. Importing a results file puts it in the series you have open, unless the file name has NCS, NBS or NTS in it.</div>
-    <div class="tw"><table><thead><tr><th>Series</th><th>Order</th><th></th></tr></thead><tbody>${SERIES.map(([k,n],i)=>`<tr><td class="name"><b>${esc((docs[docId(k,d.year)]||{}).name||n)}</b></td><td><button class="btn sm" data-act="serMove" data-k="${k}" data-v="-1" ${i===0?"disabled":""} aria-label="Move ${esc(n)} up" title="Move up">▲</button> <button class="btn sm" data-act="serMove" data-k="${k}" data-v="1" ${i===SERIES.length-1?"disabled":""} aria-label="Move ${esc(n)} down" title="Move down">▼</button></td><td>${SERIES.length>1?`<button class="btn sm danger" data-act="delSeries" data-k="${k}" data-confirm="1">Delete</button>`:""}</td></tr>`).join("")}</tbody></table></div>
+    <div class="tw"><table><thead><tr><th>Series</th><th title="How fast the cars are compared with the top series. 85 means 15% slower, so lap times are longer.">Speed vs top series (%)</th><th>Order</th><th></th></tr></thead><tbody>${SERIES.map(([k,n],i)=>`<tr><td class="name"><b>${esc((docs[docId(k,d.year)]||{}).name||n)}</b></td><td>${i===0?'<span class="small muted">Benchmark (100)</span>':`<input type="number" class="w-s" min="20" max="300" step="1" data-sspd="${k}" placeholder="100" value="${serSpeed(k)===100?"":serSpeed(k)}" aria-label="Speed of ${esc(n)} compared with the top series">`}</td><td><button class="btn sm" data-act="serMove" data-k="${k}" data-v="-1" ${i===0?"disabled":""} aria-label="Move ${esc(n)} up" title="Move up">▲</button> <button class="btn sm" data-act="serMove" data-k="${k}" data-v="1" ${i===SERIES.length-1?"disabled":""} aria-label="Move ${esc(n)} down" title="Move down">▼</button></td><td>${SERIES.length>1?`<button class="btn sm danger" data-act="delSeries" data-k="${k}" data-confirm="1">Delete</button>`:""}</td></tr>`).join("")}</tbody></table></div>
     <div class="row"><label class="fld">New series name<input type="text" id="serName" placeholder="e.g. ARCA" style="width:180px"></label>
       <label class="fld">Color<input type="color" id="serColor" value="${PALETTE[SERIES.length%PALETTE.length]}" style="width:78px;height:38px;padding:2px"></label>
       <button class="btn pri" data-act="addSeries">Add series</button></div></section>
@@ -3523,13 +3525,15 @@ const fmtDur=m=>{m=Math.round(num(m));if(!(m>0))return "";const h=Math.floor(m/6
 const raceLaps=(d,r)=>{if(num(r.dur)>0){const lt=trackLap(d,r).v;if(lt>0)return Math.max(1,Math.round(num(r.dur)*60/(lt*1.12)))}return Math.round(num(r.laps))||0};
 const trackKey=r=>String((r&&(r.track||r.type))||"").trim().toLowerCase();
 function trackLap(d,r){
-  const k=trackKey(r),mine=(d.lapTimes&&d.lapTimes[k])||Object.values(docs).map(x=>x&&x.lapTimes&&x.lapTimes[k]).find(Boolean);
-  if(mine>0)return {v:mine,src:"yours"};
-  const pk=normTrack(r&&r.track),pf=pk&&profFor(pk);if(pf&&num(pf.avg)>0)return {v:num(pf.avg),src:"yours"};
+  const sp=serSpeed(d&&d.series)/100,sc=v=>Math.round(v/sp*10)/10,k=trackKey(r),own=d.lapTimes&&d.lapTimes[k];
+  if(own>0)return {v:own,src:"yours"};
+  const ox=Object.values(docs).find(x=>x&&x!==d&&x.lapTimes&&x.lapTimes[k]>0);
+  if(ox)return {v:Math.round(ox.lapTimes[k]*(serSpeed(ox.series)/100)/sp*10)/10,src:"yours"};
+  const pk=normTrack(r&&r.track),pf=pk&&profFor(pk);if(pf&&num(pf.avg)>0)return {v:sc(num(pf.avg)),src:"yours"};
   const nm=String((r&&r.track)||"").toLowerCase(),hit=TRACK_LAPS.find(([re])=>re.test(nm));
-  if(hit)return {v:hit[1],src:"lookup"};
+  if(hit)return {v:sc(hit[1]),src:"lookup"};
   const t=String((r&&r.type)||"").toLowerCase(),len=num(r&&r.len)||trackLen(r&&r.track)||(/super/.test(t)?2.5:/inter/.test(t)?1.5:/short/.test(t)?.75:/road/.test(t)?2.2:1),mph=/super/.test(t)?185:/inter/.test(t)?165:/short/.test(t)?100:/road/.test(t)?82:115;
-  return {v:Math.round(len/mph*36000)/10,src:"estimate"};
+  return {v:sc(Math.round(len/mph*36000)/10),src:"estimate"};
 }
 const SIM_FAIL=["Crash","Engine","Transmission","Suspension","Overheating","Brakes","Electrical","Handling"];
 const simG=()=>{let u=0;while(!u)u=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*Math.random())};
@@ -4853,6 +4857,7 @@ document.addEventListener("change",e=>{
   if(t.dataset.tp&&d){const g=t.dataset.tp==="pen"?"penTypes":"incTypes",l=(g==="penTypes"?penTypes(d):incTypes(d)).map(z=>Object.assign({},z)),z=l[+t.dataset.i],k=t.dataset.k;if(!z)return;
     if(t.type==="checkbox")z[k]=t.checked;else if(["freq","cau","secs","pos","pts"].includes(k)){z[k]=Math.max(0,num(t.value));if(k==="cau")z[k]=Math.min(100,z[k]);t.value=z[k]}else z[k]=t.value;
     d.settings[g]=l;touch(docId(d.series,d.year));return}
+  if(t.dataset.sspd){const v=Math.max(0,Math.min(300,+t.value||0));docsFor(t.dataset.sspd).forEach(dd=>{if(v>0&&v!==100)dd.speed=v;else delete dd.speed;touch(docId(dd.series,dd.year))});toast(v>0&&v!==100?"Series speed set to "+v+"% of the top series":"Series speed set to 100%");return}
   if(t.dataset.rwho){ui.rateWho=t.value;setTimeout(render,0);return}
   if(t.dataset.shf&&ui.modal&&ui.modal.type==="shuf"){const k=t.dataset.shf;ui.modal[k]=t.type==="checkbox"?t.checked:t.value;return}
   if(t.dataset.lp&&ui.modal&&ui.modal.type==="race"){{const a=(ui.modal.lpSl||[]).slice();a[+t.dataset.lp]=t.value;ui.modal.lpSl=a}setTimeout(renderModal,0);return}
