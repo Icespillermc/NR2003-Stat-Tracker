@@ -1,3 +1,4 @@
+<!DOCTYPE html>
 <!--
   NR2003 Tracker. Copyright (c) 2026. All rights reserved.
   You may not copy, modify, host or redistribute this file without written permission.
@@ -663,7 +664,7 @@ function agg(list,keyFn,raw){
     const dm=new Map(d.drivers.map(x=>[x.id,x]));
     const get=dr=>{
       const key=keyFn(d,dr);let s=m.get(key);
-      if(!s){s={key,pts:0,reg:0,post:0,regWins:0,starts:0,dnq:0,wins:0,t5:0,t10:0,t20:0,poles:0,led:0,dnf:0,sf:0,ss:0,best:99,laps:0,stw:0,stp:0,pp:0,dp:0,ptf:0,fl:0};Object.assign(s,{id:dr.id,name:dr.name,nat:dr.nat,photo:photoOf(dr.name),num:dr.num,team:dr.team,make:dr.make,pf:dr.pf,rookie:dr.rookie});m.set(key,s)}
+      if(!s){s={key,pts:0,reg:0,post:0,regWins:0,starts:0,dnq:0,wins:0,t5:0,t10:0,t20:0,poles:0,led:0,dnf:0,sf:0,ss:0,sfc:0,nfc:0,best:99,laps:0,stw:0,stp:0,pp:0,dp:0,ptf:0,fl:0};Object.assign(s,{id:dr.id,name:dr.name,nat:dr.nat,photo:photoOf(dr.name),num:dr.num,team:dr.team,make:dr.make,pf:dr.pf,rookie:dr.rookie});m.set(key,s)}
       return s;
     };
     const prim=new Map(),als=new Map();d.drivers.forEach(x=>{const k=String(x.name||"").trim().toLowerCase();if(!k)return;if(!prim.has(k))prim.set(k,x);else if(!raw)als.set(x.id,prim.get(k))});
@@ -691,6 +692,7 @@ function agg(list,keyFn,raw){
         if(r.fl&&r.fl.d&&r.fl.d===x.d)s.fl++;
         s.led+=x.l||0;s.laps+=x.n||0;
         if(x.x&&x.x!=="Running")s.dnf++;
+        if(!(x.x&&x.x!=="Running")){s.sfc+=ff;s.nfc++}
         s.sf+=ff;s.ss+=qs||0;if(ff<s.best)s.best=ff;
       });
     });
@@ -699,7 +701,7 @@ function agg(list,keyFn,raw){
   const al=new Map();list.forEach(d=>{const f=new Map();d.drivers.forEach(x=>{const k=String(x.name||"").trim().toLowerCase();if(!k)return;if(!f.has(k))f.set(k,x);else al.set(x.id,f.get(k).id)})});
   if(al.size&&!raw){const g=m.get.bind(m);m.get=k=>g(k)||(al.has(k)?g(al.get(k)):undefined)}
   {const cmap=new Map();list.forEach(d=>d.drivers.forEach(x=>{if(x.cls)cmap.set(x.id,x.cls)}));m.forEach(s=>{if(cmap.has(s.id))s.cls=cmap.get(s.id)})}
-  m.forEach(s=>{s.avgF=s.starts?s.sf/s.starts:null;s.avgS=s.starts&&s.ss?s.ss/s.starts:null;s.winp=s.starts?100*s.wins/s.starts:0});
+  m.forEach(s=>{s.avgF=s.starts?s.sf/s.starts:null;s.avgFC=s.nfc?s.sfc/s.nfc:null;s.avgS=s.starts&&s.ss?s.ss/s.starts:null;s.winp=s.starts?100*s.wins/s.starts:0});
   return m;
 }
 const tb=(a,b)=>b.wins-a.wins||b.t5-a.t5||b.t10-a.t10||a.best-b.best;
@@ -1005,16 +1007,16 @@ function vStandings0(d){
     <p class="small muted">Points: ${esc(d.settings.table.slice(0,5).join("/"))}… per finish${d.settings.tablePost&&postStart(d)!=null?" (regular season), "+esc(d.settings.tablePost.slice(0,5).join("/"))+"… (postseason)":""}, +${d.settings.led} for leading a lap, +${d.settings.most} for most laps led${d.settings.pole?`, +${d.settings.pole} for the pole`:""}. Change this on the Setup tab.</p>`;
 }
 
-const STAT_COLS=[["starts","Starts"],["wins","Wins"],["winp","Win %"],["poles","Poles"],["t5","Top 5"],["t10","Top 10"],["t20","Top 20"],["ptf","Pts finishes"],["fl","Fastest laps"],["led","Laps led"],["laps","Laps run"],["avgS","Avg start"],["avgF","Avg finish"],["best","Best"],["dnf","DNF"],["dnq","DNQ"],["stw","Stage wins"],["stp","Stage pts"],["pp","Playoff pts"],["dp","Duel pts"],["pts","Points"]];
-const ASC=new Set(["avgS","avgF","best"]);
+const STAT_COLS=[["starts","Starts"],["wins","Wins"],["winp","Win %"],["poles","Poles"],["t5","Top 5"],["t10","Top 10"],["t20","Top 20"],["ptf","Pts finishes"],["fl","Fastest laps"],["led","Laps led"],["laps","Laps run"],["avgS","Avg start"],["avgF","Avg finish"],["avgFC","Avg finish (no DNF)"],["best","Best"],["dnf","DNF"],["dnq","DNQ"],["stw","Stage wins"],["stp","Stage pts"],["pp","Playoff pts"],["dp","Duel pts"],["pts","Points"]];
+const ASC=new Set(["avgS","avgF","avgFC","best"]);
 function group(list,field){
   const g=new Map();
   list.forEach(s=>{
     const k0=(s[field]||"").trim(),k=field==="team"&&k0?teamPrim(k0):k0;if(!k||!s.starts&&!s.dnq)return;
-    let x=g.get(k);if(!x){x={name:k,drivers:0,dnq:0,starts:0,wins:0,poles:0,t5:0,t10:0,t20:0,led:0,dnf:0,sf:0,ss:0,laps:0,pts:0,stw:0,stp:0,pp:0,dp:0,best:99};g.set(k,x)}
-    x.drivers++;["starts","wins","poles","t5","t10","t20","led","dnf","dnq","sf","ss","stw","stp","pp","dp","pts","laps","ptf","fl"].forEach(f=>x[f]+=(s[f]||0));x.best=Math.min(x.best,s.best);
+    let x=g.get(k);if(!x){x={name:k,drivers:0,dnq:0,starts:0,wins:0,poles:0,t5:0,t10:0,t20:0,led:0,dnf:0,sf:0,ss:0,sfc:0,nfc:0,laps:0,pts:0,stw:0,stp:0,pp:0,dp:0,best:99};g.set(k,x)}
+    x.drivers++;["starts","wins","poles","t5","t10","t20","led","dnf","dnq","sf","ss","sfc","nfc","stw","stp","pp","dp","pts","laps","ptf","fl"].forEach(f=>x[f]+=(s[f]||0));x.best=Math.min(x.best,s.best);
   });
-  g.forEach(x=>{x.avgF=x.starts?x.sf/x.starts:null;x.avgS=x.ss?x.ss/x.starts:null;x.winp=x.starts?100*x.wins/x.starts:0});
+  g.forEach(x=>{x.avgF=x.starts?x.sf/x.starts:null;x.avgFC=x.nfc?x.sfc/x.nfc:null;x.avgS=x.ss?x.ss/x.starts:null;x.winp=x.starts?100*x.wins/x.starts:0});
   return [...g.values()];
 }
 function statHead(d){
@@ -1029,7 +1031,7 @@ function vCompare(d){
   const sel=Array.from({length:n},(_,i)=>ui.cmp[i]||"");
   const picks=sel.map(k=>m.get(k)).filter(Boolean);
   const stOn=L.some(x=>stg(x).on);
-  const rowsDef=[["Starts","starts",1,0],["Wins","wins",1,0],["Win %","winp",1,1],["Poles","poles",1,0],["Top 5","t5",1,0],["Top 10","t10",1,0],["Top 20","t20",1,0]].concat(picks.some(z=>z.ptf<z.starts)?[["Points finishes","ptf",1,0]]:[]).concat([["Laps led","led",1,0],["DNFs","dnf",-1,0],["Avg start","avgS",-1,1],["Avg finish","avgF",-1,1],["Best finish","best",-1,0]])
+  const rowsDef=[["Starts","starts",1,0],["Wins","wins",1,0],["Win %","winp",1,1],["Poles","poles",1,0],["Top 5","t5",1,0],["Top 10","t10",1,0],["Top 20","t20",1,0]].concat(picks.some(z=>z.ptf<z.starts)?[["Points finishes","ptf",1,0]]:[]).concat([["Laps led","led",1,0],["DNFs","dnf",-1,0],["Avg start","avgS",-1,1],["Avg finish","avgF",-1,1],["Avg finish (no DNF)","avgFC",-1,1],["Best finish","best",-1,0]])
     .concat(stOn?[["Stage wins","stw",1,0],["Stage points","stp",1,0],["Playoff points","pp",1,0]]:[]).concat(!career?[["Points","pts",1,0]]:[]);
   const rating=s=>{const x=d.drivers.find(z=>lc(z.name)===s.key);return x?avgRate(x,"d"):null};
   const cell=(s,f,dirn,dec,best)=>{let v=s[f];if(f==="best"&&v===99)v=null;const txt=v==null?"–":dec?fmt(v,1):v;return `<td class="n ${best&&v!=null&&v===best?"bestc":""}">${txt}</td>`};
@@ -1073,7 +1075,7 @@ function vStats0(d){
     ${leaders?`<div class="leaders">${leaders}</div>`:""}
     <div class="card tw">${list.length?`<table data-frz="${ui.statMode==="drivers"?2:1}" data-frzn="0"><thead><tr><th>${nameHead}</th>${ui.statMode==="drivers"?"<th>Team</th>":""}${cols.map(([c,n])=>`<th class="s n ${k===c?"on":""}" data-act="sortStat" data-v="${c}">${n}</th>`).join("")}</tr></thead>
       <tbody>${list.map(s=>`<tr><td class="name">${ui.statMode==="drivers"?`<span class="car">${esc(s.num)}</span> ${s.id&&!career?`<a href="#" data-act="drv" data-id="${s.id}">${esc(s.name)}</a>`:drvByName(s.name,ui.series)}`:`<b>${ui.statMode==="teams"?`<a href="#" class="tl" data-act="team" data-t="${esc(s.name)}">${esc(s.name)}</a>`:esc(s.name)}</b> <span class="muted small">${s.drivers} driver${s.drivers>1?"s":""}</span>`}</td>${ui.statMode==="drivers"?`<td class="muted">${teamLink(s)}</td>`:""}
-      ${cols.map(([c])=>{let v=s[c];if(c==="best")v=v===99?"–":v;else if(c==="winp")v=fmt(v,1);else if(c==="avgS"||c==="avgF")v=v==null?"–":fmt(v,1);return `<td class="n ${k===c?"on":""}">${v}</td>`}).join("")}</tr>`).join("")}</tbody></table>`:'<div class="empty">Stats appear after you enter race results.</div>'}</div>`;
+      ${cols.map(([c])=>{let v=s[c];if(c==="best")v=v===99?"–":v;else if(c==="winp")v=fmt(v,1);else if(c==="avgS"||c==="avgF"||c==="avgFC")v=v==null?"–":fmt(v,1);return `<td class="n ${k===c?"on":""}">${v}</td>`}).join("")}</tr>`).join("")}</tbody></table>`:'<div class="empty">Stats appear after you enter race results.</div>'}</div>`;
 }
 
 const teamName=x=>((x.team||"").trim())||"Unattached";
@@ -3230,8 +3232,8 @@ function lapPane(d,m){
   return btns+`<div class="row" style="gap:10px;margin-bottom:8px;flex-wrap:wrap;align-items:flex-end">${[0,1,2,3].map(k=>`<label class="fld">${k?"Driver "+(k+1):"Driver 1"}<span style="display:flex;align-items:center;gap:5px"><i style="display:inline-block;width:14px;height:4px;border-radius:2px;background:${cols[k]}"></i><select data-lp="${k}" style="min-width:190px">${opts(slots[k]||"",k?"— nobody —":"")}</select></span></label>`).join("")}</div>${svg}${lg}<div class="row" style="gap:10px;margin:2px 0 6px"><span class="help" style="padding:6px 12px;margin:0"><b>Average pit stops per car: ${avgPit.toFixed(1)}</b> <span class="small muted">· most ${Math.max(0,...pc)} · fewest ${pc.length?Math.min(...pc):0} · ${(meta.cau||[]).length} caution${(meta.cau||[]).length===1?"":"s"}</span></span></div>
   <div class="tw" style="margin-top:10px"><table><thead><tr><th>Driver</th><th class="n">Start</th><th class="n">Finish</th><th class="n">Best</th><th class="n">Worst</th><th class="n">Avg</th><th class="n">Laps led</th><th class="n">Laps in top 5</th><th class="n">Laps in top 10</th><th class="n">Laps run</th><th>Pit stops</th></tr></thead><tbody>${ser.map(stat).join("")}</tbody></table></div>`}
 function qualPane(d,m){
-  const opts=sel=>`<option value="">— choose —</option>`+[...d.drivers].sort((a,b)=>num(a.num)-num(b.num)).map(x=>`<option value="${x.id}" ${x.id===sel?"selected":""}>${esc(x.num)} · ${esc(x.name)}</option>`).join("");
-  const q=m.qrows||[],qc=qrCfg(d),dnqS=dnqIds(d,m);
+  const q=m.qrows||[],opts=sel=>`<option value="">— choose —</option>`+[...d.drivers].filter(x=>x.id===sel||optOk(d,q,sel,x)).sort((a,b)=>num(a.num)-num(b.num)).map(x=>`<option value="${x.id}" ${x.id===sel?"selected":""}>${esc(x.num)} · ${esc(x.name)}${dupNm(d,x)?" · "+esc(x.team||""):""}</option>`).join("");
+  const q0=0,qc=qrCfg(d),dnqS=dnqIds(d,m);
   const rq0=m.exh?null:mlist(d).find(z=>z.id===m.id),rqm=!rq0?"":rq0.qpts==null?"default":rq0.qpts.length?"custom":"none";
   const qpBox=rq0?`<div class="help" style="margin-bottom:12px"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><label class="fld">Qualifying points for this race<select data-rq="mode"><option value="default" ${rqm==="default"?"selected":""}>Season setting (${d.settings.qpts&&d.settings.qpts.length?esc(tableSummary(d.settings.qpts)):"none"})</option><option value="none" ${rqm==="none"?"selected":""}>None for this race</option><option value="custom" ${rqm==="custom"?"selected":""}>Custom for this race</option></select></label>
     ${rqm==="custom"?`<label class="fld">Points by qualifying position<input type="text" data-rq="list" value="${esc(rq0.qpts.join(", "))}" placeholder="9, 6, 5, 4, 3, 2, 1" style="width:300px"></label><label class="fld">Fill from<select data-rq="fill"><option value="">Choose…</option>${[["season","Season setting"],["pole","Pole position only (1 point)"],["imsa","IMSA (35, 32, 30 … 1)"],["top12","Top 12 (12, 11 … 1)"]].map(([v,n])=>`<option value="${v}">${n}</option>`).join("")}</select></label>`:""}</div>
@@ -3565,7 +3567,8 @@ function exPoolEnt(d,r){const ids=[];d.drivers.filter(x=>!x.retired&&String(x.na
 function simField(d,over,ent,xs){
   const sh=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
   const all=sh(ent?ent.filter(c=>c.on!==false).map(c=>drvOf(d,c.d)).filter(x=>x&&String(x.name||"").trim()):d.drivers.filter(x=>!x.retired&&String(x.name||"").trim()&&!isHid(x,hiddenSet()))),n=Math.round(num(over!==undefined?over:ui.sim.field)),lim=n>0?n:Infinity,used=new Set(),out=[];
-  const un=new Set(),take=x=>{const k=String(x.num==null?"":x.num).trim(),nk=String(x.name||"").trim().toLowerCase();if(!xs&&k&&used.has(k))return false;if(nk&&un.has(nk))return false;if(k)used.add(k);if(nk)un.add(nk);out.push(x);return true};
+  const best=new Map();[...all].sort((a,b)=>num(a.num)-num(b.num)).forEach(x=>{const k=String(x.name||"").trim().toLowerCase();if(k&&!best.has(k))best.set(k,x)});
+  const un=new Set(),take=x=>{if(!ent){const bk=String(x.name||"").trim().toLowerCase();if(bk&&best.get(bk)!==x)return false}const k=String(x.num==null?"":x.num).trim(),nk=String(x.name||"").trim().toLowerCase();if(!xs&&k&&used.has(k))return false;if(nk&&un.has(nk))return false;if(k)used.add(k);if(nk)un.add(nk);out.push(x);return true};
   if(ui.sim.charter!==false)all.filter(x=>x.charter).forEach(take);
   all.forEach(x=>{if(out.length<lim&&!out.includes(x))take(x)});
   return out}
@@ -3701,13 +3704,15 @@ function simRace(d,r,m){
   const L=Math.max(10,raceLaps(d,r)||200),dnfR=Math.max(0,num(ui.sim.dnf))/100,fl=Math.round(num(ui.sim.field)),lim=fl>0?fl:Infinity;
   let q=(m.qrows||[]).filter(z=>z.d&&drvOf(d,z.d)).sort((a,b)=>(num(a.p)||999)-(num(b.p)||999)),made=false;
   const xs=!!(m.exh&&r.pool&&r.pool.length),ent=m.entry||r.entry||(xs?exPoolEnt(d,r):null),pool=simField(d,0,ent,xs);if(pool.length<2)return null;
+  {const byN=new Map();pool.forEach(x=>byN.set(dk(d,x.id),x.id));const seen=new Set();
+    q=q.map(z=>{const k=dk(d,z.d),id=byN.get(k);return id?Object.assign({},z,{d:ent?id:z.d}):(ent?null:z)}).filter(z=>{if(!z)return false;const nk=dk(d,z.d);if(seen.has(nk))return false;seen.add(nk);return true})}
   const coMap=new Map();
   if(ent)ent.forEach(c=>{if((c.co||[]).length)coMap.set(c.d,c.co.slice())});
   else if(d.settings.shared){const grp=new Map(),kk=x=>String(x.num==null?"":x.num).trim()+"|"+String(x.team||"").trim().toLowerCase();
     d.drivers.filter(x=>!x.retired&&String(x.num==null?"":x.num).trim()).forEach(x=>{const k=kk(x);if(!grp.has(k))grp.set(k,[]);grp.get(k).push(x.id)});
     d.drivers.forEach(x=>{const co=(grp.get(kk(x))||[]).filter(id=>id!==x.id);if(co.length)coMap.set(x.id,co)})}
   if(q.length<2){const g=r.grid==="rev"&&!xs?gridFrom(d,r,pool):null;if(g){q=g;made=true}else{q=simQual(d,r,simField(d,Math.round(num(ui.sim.qatt))||0,ent,xs));made=true}}
-  else if(q.length<Math.min(lim,pool.length)){const have=new Set(q.map(z=>z.d)),rest=pool.filter(x=>!have.has(x.id));q=q.concat(rest.map((x,i)=>({d:x.id,p:q.length+i+1,t:""})))}
+  else if(q.length<Math.min(lim,pool.length)){const have=new Set(q.map(z=>z.d)),hn=new Set(q.map(z=>dk(d,z.d))),rest=pool.filter(x=>!have.has(x.id)&&!hn.has(dk(d,x.id)));q=q.concat(rest.map((x,i)=>({d:x.id,p:q.length+i+1,t:""})))}
   const picked=[],usedN=new Set(),chOn=ui.sim.charter!==false,addQ=z=>{const x=drvOf(d,z.d),k=String(x.num==null?"":x.num).trim();if(!xs&&k&&usedN.has(k))return;if(k)usedN.add(k);picked.push(z)};
   if(chOn)q.forEach(z=>{if(drvOf(d,z.d).charter)addQ(z)});
   q.forEach(z=>{if(picked.length<lim&&!picked.includes(z))addQ(z)});
@@ -3744,16 +3749,31 @@ const clsCellsRefresh=()=>{const m=ui.modal,d=cur();if(!m||m.type!=="race"||!cls
 function carFlat(cars,src){const out=[];cars.forEach((o,i)=>{const co=((src[i]||{}).co||[]).filter(c=>c&&c!==o.d);if(co.length)o.cg=o.d;out.push(o);co.forEach(c=>out.push(Object.assign({},o,{d:c})))});return out}
 /* Entry list: the cars that attempt a race, each with its co-drivers. Saved on the race as r.entry. */
 function entryDefault(d){const sh=d.settings.shared,g=new Map(),out=[],hs=hiddenSet(),nmSeen=new Set();
-  d.drivers.filter(x=>!x.retired&&String(x.name||"").trim()).slice().sort((a,b)=>num(a.num)-num(b.num)).forEach(x=>{const nk=String(x.name||"").trim().toLowerCase();if(nk&&nmSeen.has(nk))return;nmSeen.add(nk);const n=String(x.num==null?"":x.num).trim();
+  d.drivers.filter(x=>!x.retired&&String(x.name||"").trim()).slice().sort((a,b)=>num(a.num)-num(b.num)).forEach(x=>{const nk=String(x.name||"").trim().toLowerCase();const dup=nk&&nmSeen.has(nk);nmSeen.add(nk);if(dup){out.push({d:x.id,co:[],on:false});return}const n=String(x.num==null?"":x.num).trim();
     if(sh&&n){const k=n+"|"+String(x.team||"").trim().toLowerCase();if(g.has(k)){g.get(k).co.push(x.id);return}const c={d:x.id,co:[],on:!isHid(x,hs)};g.set(k,c);out.push(c)}else out.push({d:x.id,co:[],on:!isHid(x,hs)})});
   return out}
 const enEnsure=(m,d)=>{if(!m.entry)m.entry=entryDefault(d);return m.entry};
 function blendCar(d,x,co){const ds=[x].concat((co||[]).map(id=>drvOf(d,id)).filter(Boolean));if(ds.length<2)return x;const r=Object.assign({},x.r||{});
   RALL(d).filter(z=>z[2]==="d").forEach(([k])=>{const v=ds.map(z=>rg(z,k)).filter(Boolean);if(v.length)r[k]={a:v.reduce((t,z)=>t+z.a,0)/v.length,b:v.reduce((t,z)=>t+z.b,0)/v.length}});
   return Object.assign({},x,{r})}
+/* may this roster entry be picked in a row that currently holds sel? Same driver's other car is fine when its number isn't already in the race */
+const dupNm=(d,x)=>d.drivers.some(z=>z.id!==x.id&&dk(d,z.id)===dk(d,x.id));
+function optOk(d,rows,sel,x){const sk=sel?dk(d,sel):null,nums=new Set(),names=new Set();
+  rows.forEach(z=>[z.d].concat(z.co||[]).forEach(id=>{if(!id||id===sel)return;const y=drvOf(d,id);if(!y)return;names.add(dk(d,id));nums.add(String(y.num==null?"":y.num).trim())}));
+  const k=dk(d,x.id);if(names.has(k))return false;if(sk&&k===sk||!names.has(k)){const n=String(x.num==null?"":x.num).trim();return !(n&&nums.has(n))}return false}
+function swapSel(d,rows,x,kind,i){if(!x||!x.d)return "";const dr=drvOf(d,x.d);if(!dr)return "";const k=dk(d,x.d),nums=new Set(),ids=new Set();
+  rows.forEach((z,j)=>{if(j===i)return;[z.d].concat(z.co||[]).forEach(id=>{if(!id)return;ids.add(id);const y=drvOf(d,id);if(y)nums.add(String(y.num==null?"":y.num).trim())})});
+  const alts=d.drivers.filter(z=>z.id!==x.d&&!z.retired&&dk(d,z.id)===k&&!ids.has(z.id)&&!nums.has(String(z.num==null?"":z.num).trim()));
+  if(!alts.length)return "";
+  return `<select data-sw="${kind}" data-i="${i}" class="small" style="display:block;margin-top:4px;min-width:150px" aria-label="Swap to this driver's other car"><option value="">⇄ Swap car…</option>${alts.map(z=>`<option value="${z.id}">${esc(z.num)}${z.team?" · "+esc(z.team):""}</option>`).join("")}</select>`}
+function swapOpts(d,E,c){const dr=drvOf(d,c.d);if(!dr)return "";const k=dk(d,c.d),inUse=new Set();
+  E.forEach(e=>{if(e===c||e.on===false)return;[e.d].concat(e.co||[]).forEach(id=>{const x=drvOf(d,id);if(x)inUse.add(String(x.num==null?"":x.num).trim())})});
+  const alts=d.drivers.filter(z=>z.id!==c.d&&!z.retired&&dk(d,z.id)===k&&!inUse.has(String(z.num==null?"":z.num).trim())&&!E.some(e=>e!==c&&e.on!==false&&[e.d].concat(e.co||[]).includes(z.id)));
+  if(!alts.length)return "";
+  return `<select data-en="swap" data-i="${E.indexOf(c)}" class="small" style="margin-top:4px;min-width:190px" aria-label="Swap to another car for this driver"><option value="">⇄ Swap to another car…</option>${alts.map(z=>`<option value="${z.id}">${esc(z.num)}${z.team?" · "+esc(z.team):""}</option>`).join("")}</select>`}
 function entryPane(d,m){
   const E=m.entry||entryDefault(d),used=new Set();E.forEach(c=>{used.add(c.d);(c.co||[]).forEach(i=>used.add(i))});
-  const usedN=new Set([...used].map(id=>dk(d,id))),srt=[...d.drivers].sort((a,b)=>num(a.num)-num(b.num)),free=srt.filter(z=>!used.has(z.id)&&!usedN.has(dk(d,z.id))),fo=free.map(z=>`<option value="${z.id}">${esc(z.num)} · ${esc(z.name)}</option>`).join("");
+  const usedN=new Set([...used].map(id=>dk(d,id))),srt=[...d.drivers].sort((a,b)=>num(a.num)-num(b.num)),free=srt.filter(z=>!used.has(z.id)),fo=free.map(z=>`<option value="${z.id}">${esc(z.num)} · ${esc(z.name)}${z.team?" ("+esc(z.team)+")":""}</option>`).join("");
   const showCo=d.settings.shared||E.some(c=>(c.co||[]).length),on=E.filter(c=>c.on!==false),nd=on.reduce((t,c)=>t+1+(c.co||[]).length,0);
   return `<div class="help" style="margin-bottom:10px">The entry list is the cars that attempt this race. Untick a car to leave it out, or add one from the roster. ${showCo?"A car with co-drivers is simulated from the average of its drivers' ratings.":"Turn on shared cars in Setup to give cars co-drivers."} Simulated races use this list as the field${m.entry?"":" (right now it follows your roster, and is saved with the race once you change it)"}.</div>
   <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><span class="small muted">${on.length} car${on.length===1?"":"s"}${showCo?" · "+nd+" drivers":""}</span><span class="sp"></span>
@@ -3779,8 +3799,10 @@ function entryEdit(t){const m=ui.modal,d=cur();
     q.cars.forEach(c=>{const l=res(c.d,c.dn);if(!l||used.has(l.id)){miss++;return}used.add(l.id);const co=[];(c.co||[]).forEach((id,j)=>{const z=res(id,(c.con||[])[j]);if(z&&!used.has(z.id)){used.add(z.id);co.push(z.id)}else miss++});cars.push({d:l.id,co,on:c.on!==false})});
     m.entry=cars;toast("Loaded \""+q.name+"\""+(miss?" ("+miss+" driver"+(miss===1?"":"s")+" not on this roster were skipped)":""));setTimeout(renderModal,0);return}
   enEnsure(m,d);const k=t.dataset.en,c=m.entry[+t.dataset.i];
-  if(k==="add"){if(t.value)m.entry.push({d:t.value,co:[],on:true})}
-  else if(c){if(k==="on")c.on=t.checked;else if(k==="d"&&t.value){c.d=t.value;c.co=(c.co||[]).filter(x=>x!==t.value)}else if(k==="co"&&t.value)c.co=(c.co||[]).concat(t.value)}
+  const solo=(keep)=>{const ids=[keep.d].concat(keep.co||[]).map(id=>dk(d,id)),sw=[];m.entry.forEach(e=>{if(e===keep||e.on===false)return;const hit=[e.d].concat(e.co||[]).some(id=>ids.includes(dk(d,id)));if(hit){e.on=false;sw.push(e)}});if(sw.length){const x=drvOf(d,keep.d)||{};toast((x.name||"Driver")+" switched to car #"+(x.num||"?"))}};
+  if(k==="swap"){if(t.value&&c){const o=c.d,oe=m.entry.find(e=>e!==c&&e.d===t.value);if(oe)oe.d=o;c.d=t.value;c.co=(c.co||[]).filter(x=>x!==t.value);const x=drvOf(d,t.value)||{};toast((x.name||"Driver")+" switched to car #"+(x.num||"?"))}}
+  else if(k==="add"){if(t.value){const e={d:t.value,co:[],on:true};m.entry.push(e);solo(e)}}
+  else if(c){if(k==="on"){c.on=t.checked;if(c.on)solo(c)}else if(k==="d"&&t.value){c.d=t.value;c.co=(c.co||[]).filter(x=>x!==t.value);if(c.on!==false)solo(c)}else if(k==="co"&&t.value)c.co=(c.co||[]).concat(t.value)}
   setTimeout(renderModal,0)}
 /* a driver can only be in one car: drop co-drivers who are also a lead, or already in an earlier car */
 const dk=(d,id)=>{const x=drvOf(d,id);return x?String(x.name||"").trim().toLowerCase()||id:id};
@@ -3859,7 +3881,7 @@ function modalRace(){
   const d=cur(),r=mlist(d).find(x=>x.id===ui.modal.id),ex=!!ui.modal.exh;if(!r)return "";coClean(ui.modal.rows);
   const rows=ui.modal.rows,am=ptsFor(d,rows,true),tab=ui.modal.tab||"res",coOn=!ex&&(d.settings.shared||rows.some(x=>x.co&&x.co.length)),coUsed=new Set();rows.forEach(x=>{if(x.d)coUsed.add(dk(d,x.d));(x.co||[]).forEach(c=>coUsed.add(dk(d,c)))});
   const xgrp=ex?(r.pool||[]).map(k=>{const dd=docs[docId(k,d.year)];return dd?{dd,l:dd.drivers.filter(x=>String(x.name||"").trim()&&!x.retired)}:null}).filter(Boolean):[],xids=new Set();xgrp.forEach(g=>g.l.forEach(x=>xids.add(x.id)));
-  const opts=sel=>{let o=`<option value="">— choose —</option>`+[...d.drivers].filter(x=>x.id===sel||!coUsed.has(dk(d,x.id))).sort((a,b)=>num(a.num)-num(b.num)).map(x=>`<option value="${x.id}" ${x.id===sel?"selected":""}>${esc(x.num)} · ${esc(x.name)}</option>`).join("");
+  const opts=sel=>{let o=`<option value="">— choose —</option>`+[...d.drivers].filter(x=>x.id===sel||optOk(d,rows,sel,x)).sort((a,b)=>num(a.num)-num(b.num)).map(x=>`<option value="${x.id}" ${x.id===sel?"selected":""}>${esc(x.num)} · ${esc(x.name)}${dupNm(d,x)?" · "+esc(x.team||""):""}</option>`).join("");
     xgrp.forEach(g=>{const l=g.l.filter(x=>x.id===sel||!coUsed.has(dk(d,x.id))).sort((a,b)=>num(a.num)-num(b.num));if(l.length)o+=`<optgroup label="${esc(g.dd.name)}">`+l.map(x=>`<option value="${x.id}" ${x.id===sel?"selected":""}>${esc(x.num)} · ${esc(x.name)}</option>`).join("")+"</optgroup>"});
     if(ex&&sel&&!d.drivers.some(x=>x.id===sel)&&!xids.has(sel)){const f=drvOf(d,sel),fd=docOfDrv(sel);if(f)o+=`<option value="${sel}" selected>${esc(f.num)} · ${esc(f.name)}${fd?" ("+esc(fd.name)+")":""}</option>`}
     return o};
@@ -4519,7 +4541,7 @@ const ACT={
   enDel:b=>{const m=ui.modal,d=cur();enEnsure(m,d);m.entry.splice(+b.dataset.i,1);renderModal();return "nr"},
   enCoDel:b=>{const m=ui.modal,d=cur();enEnsure(m,d);const c=m.entry[+b.dataset.i];if(c)c.co.splice(+b.dataset.j,1);renderModal();return "nr"},
   enReset:()=>{const m=ui.modal;m.entry=null;renderModal();return "nr"},
-  enAll:b=>{const m=ui.modal,d=cur();enEnsure(m,d).forEach(c=>{c.on=b.dataset.v==="all"});renderModal();return "nr"},
+  enAll:b=>{const m=ui.modal,d=cur();{const sn=new Set();enEnsure(m,d).forEach(c=>{if(b.dataset.v!=="all"){c.on=false;return}const k=dk(d,c.d);c.on=!sn.has(k);sn.add(k)})}renderModal();return "nr"},
   enFill:()=>{const m=ui.modal,d=cur(),E=(m.entry||entryDefault(d)).filter(c=>c.on!==false&&drvOf(d,c.d));if(!E.length){toast("No cars are ticked in the entry list");return "nr"}
     m.rows=E.map((c,i)=>({d:c.d,f:i+1,s:i+1,l:0,n:0,x:"Running",i:"",p:"",co:(c.co||[]).slice()}));m.tab="res";renderModal();toast(E.length+" cars added to the results rows");return "nr"},
   coDel:b=>{const m=ui.modal,r=m&&m.rows&&m.rows[+b.dataset.i];if(r&&r.co)r.co.splice(+b.dataset.j,1);renderModal();return "nr"},
@@ -4611,7 +4633,7 @@ const ACT={
     const rows=ui.modal.rows.filter(x=>x.d);
     if(rows.length<ui.modal.rows.length){toast("Pick a driver for every row, or remove the empty rows.");return "nr"}
     const seen=new Set();for(const x of rows){for(const id of [x.d].concat(x.co||[])){const k=dk(d,id);if(seen.has(k)){toast("A driver appears twice: "+(drvOf(d,id)||{}).name);return "nr"}seen.add(k)}}
-    if(ui.modal.entry){const sn=new Set();for(const c of ui.modal.entry)for(const id of [c.d].concat(c.co||[])){const k=dk(d,id);if(sn.has(k)){toast("A driver is in the entry list twice: "+(drvOf(d,id)||{}).name);return "nr"}sn.add(k)}}
+    if(ui.modal.entry){const sn=new Set();for(const c of ui.modal.entry.filter(c=>c.on!==false))for(const id of [c.d].concat(c.co||[])){const k=dk(d,id);if(sn.has(k)){toast("A driver is in the entry list twice: "+(drvOf(d,id)||{}).name);return "nr"}sn.add(k)}}
     const sgd=stg(d);let newStg=null;
     if(sgd.on&&!ui.modal.exh){
       newStg=(ui.modal.srows||[]).map(l=>l.slice());
@@ -4623,7 +4645,7 @@ const ACT={
     if(newStg)r.stg=newStg;
     {const lp=ui.modal.lapPos,ok=new Set(rows.map(x=>x.d));if(lp){const o={};Object.keys(lp).forEach(k=>{if(ok.has(k))o[k]=lp[k]});if(Object.keys(o).length){r.lapPos=o;if(ui.modal.lapMeta)r.lapMeta=ui.modal.lapMeta;else delete r.lapMeta}else{delete r.lapPos;delete r.lapMeta}}else{delete r.lapPos;delete r.lapMeta}}
     r.res=carFlat(rows.map((x,i)=>{const o={d:x.d,f:i+1,s:num(x.s)|0,l:num(x.l)|0,n:num(x.n)|0,x:(x.x||"Running").trim()||"Running"};if(x.i!==""&&x.i!=null)o.i=String(x.i).trim();if(x.p!==""&&x.p!=null&&!isNaN(x.p))o.p=+x.p;return o}),rows);
-    const qr=(ui.modal.qrows||[]).filter(x=>x.d);
+    const qr=(()=>{const seenQ=new Set(),out=[];(ui.modal.qrows||[]).filter(x=>x.d).map((x,i)=>({x,i})).sort((a,b)=>((num(a.x.p)||999)-(num(b.x.p)||999))||a.i-b.i).forEach(({x})=>{const k=dk(d,x.d);if(seenQ.has(k)){toast("Removed a duplicate qualifying row for "+(drvOf(d,x.d)||{}).name);return}seenQ.add(k);out.push(x)});return out})();
     r.qual=qr.map((x,i)=>({x,i})).sort((a,b)=>((num(a.x.p)||999)-(num(b.x.p)||999))||a.i-b.i).map(({x},i)=>({d:x.d,p:i+1,t:(x.t||"").trim()}));
     if(!ui.modal.exh){const f=ui.modal.fl||{};if(f.d)r.fl={d:f.d,t:String(f.t||"").trim()};else delete r.fl}
     {const keep=l=>(l||[]).filter(z=>z&&(z.d||String(z.note||"").trim())).map(z=>Object.assign({},z));const ni=keep(ui.modal.inc),np=keep(ui.modal.pen);if(ni.length)r.inc=ni;else delete r.inc;if(np.length)r.pen=np;else delete r.pen}
@@ -4756,7 +4778,7 @@ document.addEventListener("input",e=>{
   if(t.id==="pkq"&&ui.modal&&ui.modal.type==="pickdrv"){ui.modal.q=t.value;const pos=t.selectionStart;renderModal();const n=$("#pkq");if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(_){}}return}
   if(t.id==="filter"){ui.filter=t.value;clearTimeout(render.t);render.t=setTimeout(render,180)}
   if(t.id&&t.id.startsWith("col_")){const k=t.id.slice(4),st=document.documentElement.style;st.setProperty("--"+k,t.value);st.setProperty("--on-"+k,lum(t.value)>0.4?"#111111":"#ffffff")}
-  if(t.dataset.q&&ui.modal&&ui.modal.qrows){const r=ui.modal.qrows[+t.dataset.i],k=t.dataset.q;if(r)r[k]=k==="p"?(t.value===""?"":num(t.value)):t.value;return}
+  if(t.dataset.q&&ui.modal&&ui.modal.qrows){const r=ui.modal.qrows[+t.dataset.i],k=t.dataset.q;if(r&&k==="d"&&t.value&&ui.modal.qrows.some((z,j)=>j!==+t.dataset.i&&z.d&&dk(cur(),z.d)===dk(cur(),t.value))){toast("That driver is already in qualifying");setTimeout(renderModal,0);return}if(r)r[k]=k==="p"?(t.value===""?"":num(t.value)):t.value;return}
   if(t.dataset.m){modalEdit(t,false)}
 });
 document.addEventListener("change",e=>{
@@ -4862,8 +4884,9 @@ document.addEventListener("change",e=>{
   if(t.dataset.simf){ui.sim[t.dataset.simf]=t.checked;return}
   if(t.dataset.simc){ui.sim.charter=t.checked;return}
   if(t.dataset.sim){const k=t.dataset.sim;ui.sim[k]=t.value===""?"":Math.max(0,num(t.value));return}
-  if(t.dataset.q&&ui.modal&&ui.modal.qrows){const r=ui.modal.qrows[+t.dataset.i],k=t.dataset.q;if(r)r[k]=k==="p"?(t.value===""?"":num(t.value)):t.value;if(k==="d"){const td=t.closest("td");if(td)td.classList.toggle("bad",!t.value)}return}
+  if(t.dataset.q&&ui.modal&&ui.modal.qrows){const r=ui.modal.qrows[+t.dataset.i],k=t.dataset.q;if(r&&k==="d"&&t.value&&ui.modal.qrows.some((z,j)=>j!==+t.dataset.i&&z.d&&dk(cur(),z.d)===dk(cur(),t.value))){toast("That driver is already in qualifying");setTimeout(renderModal,0);return}if(r)r[k]=k==="p"?(t.value===""?"":num(t.value)):t.value;if(k==="d"){const td=t.closest("td");if(td)td.classList.toggle("bad",!t.value)}return}
   if(t.dataset.m){modalEdit(t,true);return}
+  if(t.dataset.sw&&ui.modal&&ui.modal.type==="race"){const m=ui.modal,L=t.dataset.sw==="q"?m.qrows:m.rows,z=L&&L[+t.dataset.i];if(z&&t.value){z.d=t.value;const x=drvOf(cur(),t.value)||{};toast((x.name||"Driver")+" switched to car #"+(x.num||"?"))}setTimeout(renderModal,0);return}
   if(t.dataset.en&&ui.modal&&ui.modal.type==="race"){entryEdit(t);return}
   if(t.dataset.lkf&&ui.modal&&ui.modal.type&&ui.modal.status!=="running"){const f=ui.modal.flt=ui.modal.flt||{series:"all",st:"all",have:"all"};f[t.dataset.lkf]=t.value;setTimeout(renderModal,0);return}
   if(t.dataset.pk&&ui.modal&&ui.modal.type==="pickdrv"){const m=ui.modal,k=t.dataset.pk;if(k==="copy")m.copy=t.checked;else if(t.checked)m.sel[k]=true;else delete m.sel[k];setTimeout(renderModal,0);return}
